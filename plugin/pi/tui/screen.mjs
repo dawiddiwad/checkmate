@@ -1,0 +1,876 @@
+import { closest, find, findAll, hasClass, parseHtml, textOf } from './html.mjs'
+import { cellsOf, frameBox, layout, layoutChildren } from './layout.mjs'
+import { paint, splitLogo } from './crt.mjs'
+import {
+	alertText,
+	focusable,
+	formFields,
+	formOf,
+	initialChoice,
+	initialValue,
+	isRow,
+	isTextField,
+	keyOf,
+	regionsOf,
+	rowOf,
+	titleOf,
+} from './page.mjs'
+
+const regionOrder = ['head', 'nav', 'main', 'side', 'bar']
+const railWidth = 28
+const glass = { ch: ' ', fg: 'ink', bg: 'glass' }
+const keysHelp = [
+	['↑ ↓ J K', 'Move the highlight in the region.'],
+	['→ Enter', 'Open the highlighted row, link, or button. Edit the highlighted field.'],
+	['← Esc', 'Go one step back. In a field, stop typing first.'],
+	['Tab', 'Go to the next region: navigator, list, record, status line.'],
+	['1 … 9', 'Choose a numbered option of the highlighted row or record.'],
+	['N P', 'On an open record, open the next or previous record of the list.'],
+	['Space', 'Set or clear a check box. Choose a radio option. Change a select.'],
+	['PgUp PgDn', 'Scroll the region.'],
+	['E', 'Edit the record of the page.'],
+	['/', 'Find a plan, a defect, or a question.'],
+	['R', 'Read the page again.'],
+	['F1 … F10', 'Press the keys of the bar at the bottom.'],
+	['Ctrl+S', 'Send the form of the highlighted field.'],
+	['Q Ctrl+C', 'Leave the Checkmate TUI. The review UI server stays on.'],
+]
+
+function attr(name, value) {
+	return (node) => (value === undefined ? node.attrs[name] !== undefined : node.attrs[name] === value)
+}
+
+function messageDoc(title, text) {
+	const root = parseHtml(
+		'<html><body><div class="e84-main"><main class="e84-frame"><h1 class="e84-frame__title"></h1><div data-scroll><pre></pre></div></main></div></body></html>'
+	)
+	find(root, (node) => node.tag === 'h1').children.push({ text: title })
+	find(root, (node) => node.tag === 'pre').children.push({ text })
+	return root
+}
+
+export function createScreen({ agent, size, requestRender, leave, depth = 'truecolor' }) {
+	const state = {
+		path: '/',
+		doc: parseHtml(''),
+		regions: regionsOf(parseHtml('')),
+		region: 'main',
+		focus: {},
+		focusKeys: {},
+		scroll: {},
+		built: null,
+		typing: false,
+		caret: 0,
+		drafts: new Map(),
+		checks: new Map(),
+		choices: new Map(),
+		selects: new Map(),
+		folds: new Map(),
+		revealed: new Set(),
+		overlay: null,
+		message: '',
+		history: [],
+		busy: false,
+		dim: 1,
+		stopEvents: null,
+		timers: new Set(),
+		closed: false,
+	}
+
+	const groupKey = (node) => `radio:${formOf(node)?.attrs.action ?? ''}|${node.attrs.name ?? ''}`
+	const extraKey = (node) => `extra:${rowOf(node)?.attrs['data-key'] ?? ''}:${node.attrs['data-extra']}`
+	const focusNode = () => (state.overlay?.kind === 'dialog' ? state.overlay.focus : state.focus[state.region]) ?? null
+
+	const view = {
+		focusable,
+		revealed(node) {
+			if (node === state.overlay?.node) return true
+			if (node.attrs['data-extra'] !== undefined) return state.revealed.has(extraKey(node))
+			if (node.attrs['data-instances'] !== undefined) return node.attrs['data-instances'] === state.overlay?.plan
+			return false
+		},
+		within(node) {
+			const row = rowOf(node)
+			const focus = focusNode()
+			return Boolean(row && focus && (focus === row || rowOf(focus) === row))
+		},
+		value: (node) => state.drafts.get(keyOf(node)) ?? initialValue(node),
+		caret: (node) => (state.typing && node === focusNode() ? state.caret : null),
+		checked(node) {
+			if (node.attrs.type === 'radio' && state.choices.has(groupKey(node)))
+				return state.choices.get(groupKey(node)) === (node.attrs.value ?? 'on')
+			return state.checks.get(keyOf(node)) ?? node.attrs.checked !== undefined
+		},
+		selected: (node) => state.selects.get(keyOf(node)) ?? initialChoice(node),
+		open: (node) => state.folds.get(keyOf(node)) ?? node.attrs.open !== undefined,
+		enabled: (fieldset) =>
+			fieldset.attrs.disabled === undefined &&
+			(fieldset.attrs['data-instances'] === undefined || fieldset.attrs['data-instances'] === state.overlay?.plan),
+		visible: () => true,
+	}
+
+	function changed() {
+		state.built = null
+		requestRender()
+	}
+
+	function say(text) {
+		state.message = text
+		changed()
+	}
+
+	function targetsOf(lines) {
+		const targets = []
+		const seen = new Map()
+		lines.forEach((cells, at) => {
+			for (const cell of cells) {
+				if (!cell.target) continue
+				const known = seen.get(cell.target)
+				if (known) known.bottom = at
+				else {
+					const target = { node: cell.target, top: at, bottom: at }
+					seen.set(cell.target, target)
+					targets.push(target)
+				}
+			}
+		})
+		return targets
+	}
+
+	function inlineOf(node) {
+		return node ? (layoutChildren(node.children, 400, view)[0] ?? []) : []
+	}
+
+	function regionContent(name, width) {
+		const { head, nav, scroll, side, drawer, prompt } = state.regions
+		if (name === 'head') return head ? layout(head, width, view) : []
+		if (name === 'nav') return nav ? layoutChildren(nav.children, width, view) : []
+		if (name === 'side') return side ? layoutChildren(side.children, width, view) : []
+		if (name === 'bar') return prompt ? layout(prompt, width, view).slice(0, 1) : []
+		const children = drawer ? withoutNode(scroll, drawer) : scroll.children
+		return layoutChildren(children, width, view)
+	}
+
+	function withoutNode(parent, gone) {
+		const kept = []
+		for (const child of parent.children) {
+			if (child === gone) continue
+			if (child.tag && find(child, (each) => each === gone)) kept.push({ ...child, children: withoutNode(child, gone) })
+			else kept.push(child)
+		}
+		return kept
+	}
+
+	function plan(width, height) {
+		const { nav, side, drawer, main } = state.regions
+		const narrow = width < 100
+		const sideOnly = Boolean(side) && narrow && (state.region === 'side' || Boolean(drawer))
+		const sideWidth = side ? (sideOnly ? width : Math.min(64, Math.max(36, Math.floor(width * 0.4)))) : 0
+		const showNav = Boolean(nav) && !sideOnly && width - sideWidth >= 90
+		const navWidth = showNav ? railWidth : 0
+		const mainWidth = sideOnly ? 0 : width - navWidth - sideWidth
+		return { navWidth, mainWidth: main ? mainWidth : 0, sideWidth, height }
+	}
+
+	function pickFocus(name, targets) {
+		const now = state.focus[name]
+		if (now && targets.some((target) => target.node === now)) return
+		const key = state.focusKeys[name]
+		const byKey = key && targets.find((target) => keyOf(target.node) === key)
+		const preferred =
+			byKey ??
+			targets.find((target) => target.node.attrs['aria-selected'] === 'true') ??
+			(name === 'main' ? targets.find((target) => isRow(target.node)) : null) ??
+			(name === 'side' ? targets.find((target) => target.node.attrs['data-close'] === undefined) : null) ??
+			targets[0]
+		state.focus[name] = preferred?.node ?? null
+	}
+
+	function buildRegion(name, width) {
+		if (width < 4) return { lines: [], targets: [] }
+		let lines = regionContent(name, width)
+		let targets = targetsOf(lines)
+		const before = state.focus[name]
+		pickFocus(name, targets)
+		if (state.focus[name] !== before) {
+			lines = regionContent(name, width)
+			targets = targetsOf(lines)
+		}
+		return { lines, targets }
+	}
+
+	function keepVisible(name, region, room) {
+		const most = Math.max(0, region.lines.length - room)
+		let scroll = Math.min(state.scroll[name] ?? 0, most)
+		const target = region.targets.find((each) => each.node === state.focus[name])
+		if (target && name === state.region && !state.freeScroll) {
+			if (target.bottom >= scroll + room) scroll = target.bottom - room + 1
+			if (target.top < scroll) scroll = target.top
+		}
+		state.scroll[name] = Math.max(0, Math.min(scroll, most))
+		return state.scroll[name]
+	}
+
+	function put(grid, lines, x, y, width, height) {
+		for (let row = 0; row < Math.min(height, lines.length); row++) {
+			if (y + row < 0 || y + row >= grid.length) continue
+			const cells = lines[row]
+			for (let col = 0; col < Math.min(width, cells.length); col++)
+				if (x + col < grid[y + row].length) grid[y + row][x + col] = cells[col]
+		}
+	}
+
+	function framed(name, node, x, y, width, height, grid, built) {
+		if (width < 8 || height < 3) return
+		const region = buildRegion(name, width - 4)
+		built[name] = region
+		const room = height - 2
+		const scroll = keepVisible(name, region, room)
+		region.room = room
+		const active = state.region === name && !state.overlay
+		const tone = node.attrs['data-drawer'] !== undefined ? 'you' : active ? 'ink' : 'muted'
+		const ink = { fg: tone, bg: 'glass' }
+		const title = inlineOf(titleOf(node)).map((cell) => ({ ...cell, fg: cell.fg === 'you' ? 'you' : tone, target: null }))
+		const body = region.lines.slice(scroll, scroll + room).map((each) => [{ ...glass }, ...each])
+		while (body.length < room) body.push([])
+		const more = scroll + room < region.lines.length ? '▼ MORE' : ''
+		const kind = hasClass(node, 'e84-frame--single') ? 'single' : 'double'
+		put(grid, frameBox(body, width, title, kind, ink, more), x, y, width, height)
+	}
+
+	function overlayLines(width) {
+		const overlay = state.overlay
+		const ink = { fg: 'ink', bg: 'glass', keep: true }
+		const text = (value, tone = 'ink') => cellsOf(value, { ...ink, fg: tone })
+		if (overlay.kind === 'dialog') {
+			const lines = layoutChildren(overlay.node.children, width, view)
+			overlay.targets = targetsOf(lines)
+			if (!overlay.targets.some((target) => target.node === overlay.focus)) {
+				overlay.focus =
+					(overlay.targets.find((target) => isTextField(target.node)) ?? overlay.targets[0])?.node ?? null
+				return overlayLines(width)
+			}
+			return { title: overlay.title.toUpperCase(), lines }
+		}
+		if (overlay.kind === 'confirm')
+			return {
+				title: overlay.title.toUpperCase(),
+				lines: [
+					...layoutChildren([{ text: overlay.text, parent: null }], width, { ...view, focusable: () => false }).map(
+						(each) => each.map((cell) => ({ ...cell, ch: cell.ch }))
+					),
+					[],
+					text(`[ENTER] ${overlay.yes.toUpperCase()}    [ESC] CANCEL`, 'you'),
+				],
+			}
+		if (overlay.kind === 'keys')
+			return {
+				title: 'KEYS',
+				lines: [
+					...keysHelp.map(([cap, help]) => [...text(cap.padEnd(12), 'you'), ...text(help.slice(0, width - 12))]),
+					[],
+					text('[ESC] CLOSE', 'muted'),
+				],
+			}
+		const field = [...text('> '), ...text(overlay.query), { ...glass, caret: true }]
+		const results = overlay.results.map((entry, at) => {
+			const tone = at === overlay.at ? { fg: 'on', bg: 'fill' } : { fg: 'ink', bg: 'glass' }
+			const line = `${entry.kind.toUpperCase().padEnd(9)} ${String(entry.id).padEnd(18).slice(0, 18)} ${entry.title}`
+			return cellsOf(line.slice(0, width).padEnd(width), { ...tone, keep: true })
+		})
+		const none = overlay.query && !results.length ? [text(overlay.note || 'Nothing matches.', 'muted')] : []
+		return {
+			title: 'FIND',
+			lines: [field, [], ...results, ...none, [], text('[↑↓] CHOOSE   [ENTER] GO   [ESC] CLOSE', 'muted')],
+		}
+	}
+
+	function putOverlay(grid, width, height) {
+		const boxWidth = Math.min(width - 4, 86)
+		const { title, lines } = overlayLines(boxWidth - 4)
+		const room = Math.max(1, height - 6)
+		const overlay = state.overlay
+		const target = overlay.targets?.find((each) => each.node === overlay.focus)
+		let scroll = Math.min(overlay.scroll ?? 0, Math.max(0, lines.length - room))
+		if (target && target.bottom >= scroll + room) scroll = target.bottom - room + 1
+		if (target && target.top < scroll) scroll = target.top
+		overlay.scroll = scroll
+		const ink = { fg: 'ink', bg: 'glass' }
+		const body = lines.slice(scroll, scroll + room).map((each) => [{ ...glass }, ...each])
+		const box = frameBox(body, boxWidth, cellsOf(title, { ...ink, keep: true }), 'double', ink)
+		const x = Math.floor((width - boxWidth) / 2)
+		const y = Math.max(1, Math.floor((height - box.length) / 2))
+		const shadow = Array.from({ length: box.length }, () =>
+			Array.from({ length: boxWidth }, () => ({ ch: ' ', fg: 'ink', bg: 'shadow' }))
+		)
+		put(grid, shadow, x + 2, y + 1, boxWidth, box.length)
+		put(grid, box, x, y, boxWidth, box.length)
+	}
+
+	function promptLine(width) {
+		const { prompt } = state.regions
+		if (!prompt) return []
+		const status = find(prompt, (node) => hasClass(node, 'e84-prompt__status'))
+		const path = find(prompt, (node) => hasClass(node, 'e84-prompt__path'))
+		const right = status ? (layout(status, 400, view)[0] ?? []) : []
+		const room = Math.max(0, width - right.length - 1)
+		const left = state.message
+			? cellsOf(state.message, { fg: 'ink', bg: 'glass', keep: true })
+			: path
+				? (layout(path, 400, view)[0] ?? [])
+				: []
+		const shownLeft = left.length > room ? [...left.slice(0, Math.max(0, room - 1)), { ...glass, ch: '…' }] : left
+		const gap = Array.from({ length: Math.max(1, width - shownLeft.length - right.length) }, () => ({ ...glass }))
+		return [...shownLeft, ...gap, ...right].slice(0, width)
+	}
+
+	function build(width, height) {
+		const grid = Array.from({ length: height }, () => Array.from({ length: width }, () => ({ ...glass })))
+		const built = {}
+		const { head, nav, main, side, drawer, fbar } = state.regions
+		let top = 0
+		if (head) {
+			built.head = buildRegion('head', width - 2)
+			put(grid, built.head.lines, 1, 0, width - 2, 2)
+			top = Math.min(2, built.head.lines.length) + 1
+		}
+		const middle = height - top - 2
+		const { navWidth, mainWidth, sideWidth } = plan(width, middle)
+		if (navWidth) framed('nav', nav, 0, top, navWidth - 1, middle, grid, built)
+		if (mainWidth) framed('main', main, navWidth, top, mainWidth - (sideWidth ? 1 : 0), middle, grid, built)
+		if (sideWidth && drawer) framed('side', drawer, width - sideWidth, top, sideWidth, middle, grid, built)
+		else if (sideWidth) {
+			built.side = buildRegion('side', sideWidth - 1)
+			built.side.room = middle
+			const scroll = keepVisible('side', built.side, middle)
+			put(grid, built.side.lines.slice(scroll, scroll + middle), width - sideWidth + 1, top, sideWidth - 1, middle)
+		}
+		const line = promptLine(width)
+		built.bar = { lines: [line], targets: targetsOf([line]), room: 1 }
+		pickFocus('bar', built.bar.targets)
+		put(grid, [line], 0, height - 2, width, 1)
+		if (fbar) put(grid, layout(fbar, width, view), 0, height - 1, width, 1)
+		if (state.overlay) putOverlay(grid, width, middle + top)
+		for (const name of regionOrder) if (state.focus[name]) state.focusKeys[name] = keyOf(state.focus[name])
+		if (!built[state.region]?.targets.length && !state.overlay) {
+			const next = ['main', 'side', 'nav', 'head', 'bar'].find((name) => built[name]?.targets.length)
+			if (next && next !== state.region && !built[state.region]?.lines.length) {
+				state.region = next
+				return build(width, height)
+			}
+		}
+		return { grid, regions: built, width, height }
+	}
+
+	function marked() {
+		const nodes = new Set([focusNode()])
+		if (state.overlay) return nodes
+		if (state.focus.nav?.attrs['aria-selected'] === 'true') nodes.add(state.focus.nav)
+		if (state.regions.drawer && state.focus.main) nodes.add(state.focus.main)
+		return nodes
+	}
+
+	function render(width) {
+		const height = Math.max(8, size().rows)
+		if (!state.built || state.built.width !== width || state.built.height !== height) state.built = build(width, height)
+		const html = state.regions.html
+		const effects = html?.attrs['data-effects'] !== 'off'
+		const grid = effects ? state.built.grid.map((cells) => cells.slice()) : state.built.grid
+		if (effects) splitLogo(grid)
+		return paint(grid, {
+			theme: html?.attrs['data-theme'] === 'contrast' ? 'contrast' : 'crt',
+			effects,
+			dim: state.dim,
+			depth,
+			marked: marked(),
+		})
+	}
+
+	function listen() {
+		state.stopEvents?.()
+		state.stopEvents = null
+		const subjects = state.regions.body.attrs?.['data-subjects']
+		if (!subjects || state.closed) return
+		const cursor = state.regions.body.attrs['data-cursor'] ?? ''
+		let waiting = null
+		state.stopEvents = agent.events(
+			`/events?subjects=${encodeURIComponent(subjects)}&after=${encodeURIComponent(cursor)}`,
+			() => {
+				if (waiting) return
+				waiting = later(300, () => {
+					waiting = null
+					refresh()
+				})
+			}
+		)
+	}
+
+	function later(ms, run) {
+		const timer = setTimeout(() => {
+			state.timers.delete(timer)
+			if (!state.closed) run()
+		}, ms)
+		state.timers.add(timer)
+		return timer
+	}
+
+	function show(reply, { fresh }) {
+		const samePage = reply.path.split('?')[0] === state.path.split('?')[0]
+		state.path = reply.path
+		state.doc =
+			reply.type === 'text/html'
+				? parseHtml(reply.text)
+				: messageDoc(reply.path, reply.text || `Checkmate cannot show this file here (${reply.type}). Open ${agent.origin}${reply.path} in a browser.`)
+		state.regions = regionsOf(state.doc)
+		state.focus = {}
+		state.typing = false
+		if (fresh) {
+			if (!samePage) state.focusKeys = {}
+			state.scroll = samePage ? state.scroll : {}
+			state.revealed = new Set()
+			state.overlay = null
+			const at = new URL(reply.path, agent.origin).searchParams.get('at')
+			const open = find(state.doc, attr('data-open'))?.attrs['data-open']
+			if (at ?? open) state.focusKeys.main = `key:${at ?? open}`
+			state.region = state.regions.drawer ? 'side' : 'main'
+			const toast = state.regions.toast
+			state.message = (reply.status >= 400 && alertText(state.doc)) || (toast ? textOf(toast).trim() : '')
+		} else if (state.overlay?.kind === 'dialog') {
+			const again = find(state.doc, attr('data-act-dialog', state.overlay.name))
+			state.overlay = again ? { ...state.overlay, node: again, focus: null } : null
+			if (!again) state.message = 'This changed. Nothing was done.'
+		}
+		if (state.regions.html?.attrs['data-effects'] === 'off') state.dim = 1
+		listen()
+		changed()
+	}
+
+	async function load(path, { push = true, fresh = true } = {}) {
+		if (state.busy && fresh) return
+		state.busy = fresh
+		try {
+			const reply = await agent.get(path)
+			if (state.closed) return
+			if (push && fresh && reply.path !== state.path) state.history.push(state.path)
+			show(reply, { fresh })
+		} catch (error) {
+			if (fresh) say(`Checkmate did not answer. ${error.message}`)
+		} finally {
+			if (fresh) state.busy = false
+		}
+	}
+
+	function refresh() {
+		if (state.busy || state.typing || state.overlay?.kind === 'confirm' || state.overlay?.kind === 'find') return
+		load(state.path, { push: false, fresh: false })
+	}
+
+	function external(href) {
+		return /^[a-z][a-z0-9+.-]*:/i.test(href) && !href.startsWith(agent.origin)
+	}
+
+	function open(href) {
+		if (!href || href.startsWith('#')) return
+		if (external(href)) return say(`Outside link: ${href}`)
+		const url = new URL(href, new URL(state.path, agent.origin))
+		load(url.pathname + url.search)
+	}
+
+	function back() {
+		const target = state.regions.drawer?.attrs['data-back'] ?? state.regions.body.attrs?.['data-back']
+		if (target) return load(target, { push: false })
+		const last = state.history.pop()
+		if (last) return load(last, { push: false })
+		say('This is the first view. Q leaves the Checkmate TUI.')
+	}
+
+	async function submit(form, submitter) {
+		const { fields, missing } = formFields(form, submitter, view)
+		if (missing.length) {
+			setFocus(missing[0])
+			return say('Write the text first, then send.')
+		}
+		const action = submitter?.attrs.formaction ?? state.overlay?.action ?? form.attrs.action ?? state.path
+		const url = new URL(action, new URL(state.path, agent.origin))
+		const post = (form.attrs.method ?? 'get').toLowerCase() === 'post'
+		if (!post) {
+			for (const [name, value] of fields) url.searchParams.set(name, value)
+			return load(url.pathname + url.search)
+		}
+		if (state.busy) return
+		state.busy = true
+		try {
+			let reply = await agent.post(url.pathname + url.search, fields)
+			if (reply.status === 403) {
+				const page = await agent.get(state.path)
+				const token = find(parseHtml(page.text), attr('name', 'csrf'))?.attrs.value
+				if (token) reply = await agent.post(url.pathname + url.search, fields.map(([name, value]) => (name === 'csrf' ? [name, token] : [name, value])))
+			}
+			if (state.closed) return
+			if (reply.status < 400) {
+				for (const node of findAll(form, isTextField)) state.drafts.delete(keyOf(node))
+				show(reply, { fresh: true })
+			} else {
+				const refusal = alertText(parseHtml(reply.text)) || 'Checkmate refused the action. Nothing is recorded.'
+				say(refusal)
+			}
+		} catch {
+			say('Checkmate did not answer. Check the record before you try again.')
+		} finally {
+			state.busy = false
+		}
+	}
+
+	function setFocus(node) {
+		if (state.overlay?.kind === 'dialog') state.overlay.focus = node
+		else {
+			state.focus[state.region] = node
+			state.focusKeys[state.region] = keyOf(node)
+		}
+		state.freeScroll = false
+		state.typing = isTextField(node)
+		state.caret = [...view.value(node)].length
+		changed()
+	}
+
+	function openDialog(button) {
+		const name = button.attrs['data-act']
+		const node = find(state.doc, attr('data-act-dialog', name))
+		if (!node) return say('Checkmate cannot open this form here.')
+		const form = find(node, attr('data-act-form'))
+		const titleNode = find(node, attr('data-act-title')) ?? titleOf(node)
+		state.overlay = {
+			kind: 'dialog',
+			name,
+			node,
+			focus: null,
+			action: button.attrs['data-action'] ?? form?.attrs.action,
+			plan: button.attrs['data-plan'],
+			title: button.attrs['data-title'] ?? (titleNode ? textOf(titleNode).trim() : name),
+		}
+		try {
+			const fill = JSON.parse(button.attrs['data-fill'] ?? '{}')
+			for (const [field, value] of Object.entries(fill)) {
+				const input = form && find(form, attr('name', field))
+				if (input) state.drafts.set(keyOf(input), String(value))
+			}
+		} catch {}
+		state.typing = false
+		changed()
+	}
+
+	function closeOverlay() {
+		state.overlay = null
+		state.typing = false
+		changed()
+	}
+
+	function press(button) {
+		if (button.attrs['data-keys-open'] !== undefined) {
+			state.overlay = { kind: 'keys' }
+			return changed()
+		}
+		if (button.attrs['data-find-open'] !== undefined) return openFind()
+		if (button.attrs['data-act'] !== undefined) return openDialog(button)
+		if (['data-act-cancel', 'data-keys-close', 'data-confirm-no'].some((name) => button.attrs[name] !== undefined))
+			return closeOverlay()
+		const form = formOf(button)
+		if (!form) return say('This control needs the review UI in a browser.')
+		if ((button.attrs.type ?? 'submit') !== 'submit') return say('This control needs the review UI in a browser.')
+		if (button.attrs['data-ask-title'] === undefined) return submit(form, button)
+		state.overlay = {
+			kind: 'confirm',
+			title: button.attrs['data-ask-title'],
+			text: button.attrs['data-ask-text'] ?? '',
+			yes: button.attrs['data-ask-yes'] ?? 'Yes',
+			run: () => submit(form, button),
+		}
+		changed()
+	}
+
+	function reveal(link) {
+		const row = rowOf(link)
+		const extra = row && find(row, attr('data-extra', link.attrs['data-reveal']))
+		const beside = !row && state.regions.side && find(state.regions.side, isTextField)
+		if (beside) return setFocus(beside)
+		if (!extra) return open(link.attrs.href)
+		state.revealed.add(extraKey(extra))
+		const field = find(extra, isTextField)
+		if (field) setFocus(field)
+		else changed()
+	}
+
+	function activate(node) {
+		if (!node) return
+		if (isRow(node)) {
+			if (node.attrs['data-href']) return open(node.attrs['data-href'])
+			const first = options(node)[0]
+			return first ? activate(first) : undefined
+		}
+		if (node.tag === 'a') return node.attrs['data-reveal'] !== undefined ? reveal(node) : open(node.attrs.href)
+		if (node.tag === 'button') return press(node)
+		if (node.tag === 'summary') {
+			const fold = node.parent
+			state.folds.set(keyOf(fold), !view.open(fold))
+			return changed()
+		}
+		if (isTextField(node)) return setFocus(node)
+		if (node.tag === 'select') {
+			const count = node.children.filter((child) => child.tag === 'option').length
+			state.selects.set(keyOf(node), (view.selected(node) + 1) % Math.max(1, count))
+			return changed()
+		}
+		if (node.attrs.type === 'radio') state.choices.set(groupKey(node), node.attrs.value ?? 'on')
+		else if (node.attrs.type === 'checkbox') state.checks.set(keyOf(node), !view.checked(node))
+		else if (node.attrs.type === 'submit') return formOf(node) ? submit(formOf(node), node) : undefined
+		changed()
+	}
+
+	function options(scope) {
+		return findAll(scope, (node) => node.attrs['data-option'] !== undefined && node.attrs.disabled === undefined)
+	}
+
+	function choose(number) {
+		const focus = focusNode()
+		const row = focus && rowOf(focus)
+		const dialog = state.overlay?.kind === 'dialog' ? state.overlay.node : null
+		const scope = dialog ?? row ?? state.regions.side ?? state.regions.scroll
+		const keyed = find(scope, attr('data-key-n', String(number)))
+		const choice = keyed ?? options(scope)[number - 1] ?? (row ? null : options(state.regions.scroll)[number - 1])
+		if (!choice) return say(`No option ${number} here.`)
+		activate(choice)
+	}
+
+	function targetsNow() {
+		if (state.overlay?.kind === 'dialog') return state.overlay.targets ?? []
+		return state.built?.regions[state.region]?.targets ?? []
+	}
+
+	function move(step) {
+		const targets = targetsNow()
+		const region = state.built?.regions[state.region]
+		const at = targets.findIndex((target) => target.node === focusNode())
+		const next = targets[at + step]
+		const room = region?.room ?? 1
+		const scroll = state.scroll[state.region] ?? 0
+		if (!state.overlay && region && (!next || next.top >= scroll + room * 2 || next.bottom < scroll - room)) {
+			const most = Math.max(0, region.lines.length - room)
+			const moved = Math.max(0, Math.min(most, scroll + step * 3))
+			if (moved === scroll && !next) return
+			state.scroll[state.region] = moved
+			state.freeScroll = true
+			if (!next) return changed()
+		}
+		if (next) setFocus(next.node)
+	}
+
+	function page(step) {
+		const region = state.built?.regions[state.region]
+		if (!region || state.overlay) return
+		const room = region.room ?? 1
+		const most = Math.max(0, region.lines.length - room)
+		const scroll = Math.max(0, Math.min(most, (state.scroll[state.region] ?? 0) + step * Math.max(1, room - 2)))
+		state.scroll[state.region] = scroll
+		state.freeScroll = true
+		const inView = region.targets.find((target) => target.top >= scroll && target.top < scroll + room)
+		if (inView) {
+			state.focus[state.region] = inView.node
+			state.typing = false
+		}
+		changed()
+	}
+
+	function nextRegion(step) {
+		const names = regionOrder.filter((name) => state.built?.regions[name]?.targets.length)
+		if (!names.length) return
+		const at = names.indexOf(state.region)
+		state.region = names[(at + step + names.length) % names.length]
+		state.typing = false
+		state.freeScroll = false
+		changed()
+	}
+
+	function stepItem(step) {
+		const rows = (state.built?.regions.main?.targets ?? []).filter((target) => isRow(target.node))
+		const at = rows.findIndex((target) => target.node === state.focus.main)
+		const next = rows[at + step]
+		if (!state.regions.drawer || !next) return say('No more records in this list.')
+		open(next.node.attrs['data-href'])
+	}
+
+	function openFind() {
+		state.overlay = { kind: 'find', query: '', results: [], at: 0, note: '' }
+		changed()
+	}
+
+	async function findNow() {
+		const overlay = state.overlay
+		const query = overlay.query
+		if (!query.trim()) {
+			overlay.results = []
+			return changed()
+		}
+		try {
+			const reply = await agent.get(`/find?q=${encodeURIComponent(query)}`)
+			if (state.overlay !== overlay || overlay.query !== query) return
+			overlay.results = JSON.parse(reply.text).results ?? []
+			overlay.at = 0
+			overlay.note = ''
+		} catch {
+			overlay.note = 'Checkmate did not answer.'
+		}
+		changed()
+	}
+
+	function findKey(name, text) {
+		const overlay = state.overlay
+		if (name === 'escape') return closeOverlay()
+		if (name === 'up' || name === 'down') {
+			const step = name === 'down' ? 1 : -1
+			overlay.at = Math.max(0, Math.min(overlay.results.length - 1, overlay.at + step))
+			return changed()
+		}
+		if (name === 'enter') {
+			const entry = overlay.results[overlay.at]
+			if (!entry) return
+			closeOverlay()
+			return open(entry.href)
+		}
+		if (name === 'backspace') overlay.query = [...overlay.query].slice(0, -1).join('')
+		else if (text) overlay.query += text
+		else return
+		changed()
+		findNow()
+	}
+
+	function edit(node, name, text) {
+		const chars = [...view.value(node)]
+		const at = Math.min(state.caret, chars.length)
+		const multiline = node.tag === 'textarea'
+		const store = (next, caret) => {
+			state.drafts.set(keyOf(node), next.join(''))
+			state.caret = caret
+			changed()
+		}
+		if (name === 'escape') {
+			state.typing = false
+			const row = rowOf(node)
+			if (row && state.region !== 'side' && !state.overlay) {
+				const extra = closest(node, attr('data-extra'))
+				if (extra) state.revealed.delete(extraKey(extra))
+				state.focus[state.region] = row
+			}
+			return changed()
+		}
+		if (name === 'left') return store(chars, Math.max(0, at - 1))
+		if (name === 'right') return store(chars, Math.min(chars.length, at + 1))
+		if (name === 'home' || name === 'ctrl+a') return store(chars, 0)
+		if (name === 'end' || name === 'ctrl+e') return store(chars, chars.length)
+		if (name === 'backspace') return at ? store([...chars.slice(0, at - 1), ...chars.slice(at)], at - 1) : undefined
+		if (name === 'delete') return store([...chars.slice(0, at), ...chars.slice(at + 1)], at)
+		const form = formOf(node)
+		if (name === 'ctrl+s' || (name === 'enter' && (!multiline || form?.attrs['data-field-form'] !== undefined))) {
+			if (!form) return
+			const asks = find(form, attr('data-ask-title'))
+			return asks ? press(asks) : submit(form, find(form, (each) => each.tag === 'button' && (each.attrs.type ?? 'submit') === 'submit'))
+		}
+		const typed = name === 'enter' || name === 'ctrl+j' ? '\n' : text
+		if (!typed) return false
+		const added = [...(multiline ? typed : typed.replace(/[\r\n]+/g, ' '))]
+		return store([...chars.slice(0, at), ...added, ...chars.slice(at)], at + added.length)
+	}
+
+	function fkey(number) {
+		const key = state.regions.fbar && find(state.regions.fbar, attr('data-fkey', String(number)))
+		if (!key) return
+		if (key.tag === 'a' && key.attrs.href === state.path && number === 10) return leave()
+		activate(key)
+	}
+
+	function key(name, text = '') {
+		if (state.closed) return
+		if (name === 'ctrl+c') return leave()
+		const overlay = state.overlay
+		const hadMessage = state.message
+		if (hadMessage) state.message = ''
+		if (overlay?.kind === 'find') return findKey(name, text)
+		if (overlay?.kind === 'keys') return closeOverlay()
+		if (overlay?.kind === 'confirm') {
+			if (name === 'enter' || name === 'y') {
+				closeOverlay()
+				return overlay.run()
+			}
+			closeOverlay()
+			return say('Nothing is recorded.')
+		}
+		const focus = focusNode()
+		if (focus && state.typing && isTextField(focus) && !['up', 'down', 'tab', 'shift+tab', 'pageUp', 'pageDown'].includes(name) && !/^f\d+$/.test(name)) {
+			if (edit(focus, name, text) !== false) return
+		}
+		const function_ = /^f(\d{1,2})$/.exec(name)
+		if (function_) return fkey(Number(function_[1]))
+		if (name === 'up' || name === 'k') return move(-1)
+		if (name === 'down' || name === 'j') return move(1)
+		if (name === 'enter' || name === 'right') return activate(focus)
+		if (name === 'space') return focus && !isRow(focus) ? activate(focus) : undefined
+		if (/^[1-9]$/.test(name)) return choose(Number(name))
+		if (name === 'ctrl+s' && focus && formOf(focus)) return submit(formOf(focus), null)
+		if (overlay?.kind === 'dialog') {
+			if (name === 'escape' || name === 'left') return closeOverlay()
+			if (name === 'tab') return move(1)
+			if (name === 'shift+tab') return move(-1)
+			return hadMessage ? changed() : undefined
+		}
+		if (name === 'escape' || name === 'left') return back()
+		if (name === 'tab') return nextRegion(1)
+		if (name === 'shift+tab') return nextRegion(-1)
+		if (name === 'pageDown') return page(1)
+		if (name === 'pageUp') return page(-1)
+		if (name === '/' || name === 'ctrl+k') return openFind()
+		if (name === '?') return fkey(1)
+		if (name === 'n') return stepItem(1)
+		if (name === 'p') return stepItem(-1)
+		if (name === 'r') return load(state.path, { push: false, fresh: false })
+		if (name === 'q') return leave()
+		if (name === 'e') {
+			const link = find(state.doc, attr('data-edit-key'))
+			return link ? open(link.attrs.href) : say('Nothing to edit here.')
+		}
+		if (hadMessage) changed()
+	}
+
+	function flicker() {
+		const dip = (after, depth, hold) =>
+			later(after, () => {
+				if (state.regions.html?.attrs['data-effects'] === 'off') return
+				state.dim = depth
+				requestRender()
+				later(hold, () => {
+					state.dim = 1
+					requestRender()
+				})
+			})
+		dip(5460, 0.9, 120)
+		dip(5820, 0.93, 180)
+		later(6000, flicker)
+	}
+
+	function close() {
+		state.closed = true
+		state.stopEvents?.()
+		for (const timer of state.timers) clearTimeout(timer)
+		state.timers.clear()
+	}
+
+	return {
+		render,
+		key,
+		open: (path) => load(path, { push: false }),
+		start: flicker,
+		close,
+		invalidate: () => {
+			state.built = null
+		},
+		state,
+	}
+}

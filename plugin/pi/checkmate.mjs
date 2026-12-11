@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import checkmateTools from './checkmate-tools.mjs'
+import { showTui } from './tui/command.mjs'
 
 const cli = fileURLToPath(new URL('../dist/checkmate.js', import.meta.url))
 
@@ -91,7 +92,7 @@ export default function checkmate(pi) {
 			const request = args.trim()
 			if (!request) {
 				ctx.ui.notify(
-					'Use /checkmate <request> to start a workflow or /checkmate-ui to open the review UI.',
+					'Use /checkmate <request> to start a workflow, /checkmate-ui to open the review UI, or /checkmate-tui to show it in this terminal.',
 					'info'
 				)
 				return
@@ -105,6 +106,26 @@ export default function checkmate(pi) {
 				return
 			}
 			pi.sendUserMessage(`/skill:checkmate ${request}`, { expandPromptTemplates: true })
+		},
+	})
+
+	pi.registerCommand('checkmate-tui', {
+		description: 'Show the Checkmate review UI in this terminal',
+		handler: async (args, ctx) => {
+			if (args.trim()) {
+				ctx.ui.notify('Use /checkmate-tui with no arguments.', 'warning')
+				return
+			}
+			if (ctx.mode !== 'tui') {
+				ctx.ui.notify('The Checkmate TUI needs the interactive mode of Pi. Use /checkmate-ui.', 'warning')
+				return
+			}
+			try {
+				const reply = await runUi(ctx.cwd, false)
+				await showTui(ctx, reply.url)
+			} catch (error) {
+				ctx.ui.notify(`Could not show the Checkmate TUI. ${error.message}`, 'error')
+			}
 		},
 	})
 

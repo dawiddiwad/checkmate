@@ -14,6 +14,7 @@ import {
 	deeper,
 	foldOf,
 	jumpSection,
+	leap,
 	listRows,
 	mark,
 	openItem,
@@ -71,6 +72,14 @@ export const keyTable = [
 						viewer: 'files',
 					}[state.level]
 				: null,
+	},
+	{
+		caps: ['Home', 'End', 'PgUp', 'PgDn'],
+		help: 'Go to the first or the last row where you are. Page Up and Page Down move ten rows.',
+		test: (event) =>
+			['Home', 'End', 'PageUp', 'PageDown'].includes(event.key) && plain(event) && rowsAt().length > 0,
+		run: (event) => leap(event.key),
+		hint: () => null,
 	},
 	{
 		cap: '→',
@@ -264,7 +273,9 @@ function functionKey(event) {
 	const key = document.querySelector(`[data-fkey="${match[1]}"]`)
 	if (!key) return false
 	event.preventDefault()
-	key.click()
+	const tabs = key.matches('[aria-current="page"]') ? [...document.querySelectorAll('[data-page-tabs] a')] : []
+	const next = tabs[(tabs.findIndex((tab) => tab.matches('[aria-current="page"]')) + 1) % tabs.length]
+	;(next ?? key).click()
 	return true
 }
 

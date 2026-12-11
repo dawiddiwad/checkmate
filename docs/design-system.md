@@ -73,16 +73,26 @@ Text on an amber, cyan, flare, or ember fill has `--on-fill`.
 
 ## Breakpoints
 
-The design is for a desktop screen from 1280 px to 1440 px wide. A stylesheet uses four viewport widths in `@media`: 760 px, 900 px, 1279 px, and 1280 px. `npm run lint:check` fails on another width.
+The design is for a desktop screen from 1280 px to 1440 px wide. A split view gives the UI half of a screen, so each page must also work from 480 px to 1279 px. A stylesheet uses five viewport widths in `@media`: 760 px, 900 px, 901 px, 1279 px, and 1280 px. `npm run lint:check` fails on another width.
 
-| Width                           | Change                                                                                                       |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| 1279 px and narrower            | The prompt line shows short counts.                                                                          |
-| 1280 px and wider (`min-width`) | An open drawer moves the main frame aside.                                                                   |
-| 900 px and narrower             | The glass fills the window and the page scrolls. The nav rail is above the main frame. The drawer is a page. |
-| 760 px and narrower             | The components use their narrow layout. The F-key bar has two rows.                                          |
+| Width                           | Change                                                                                                                                                                                       |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1280 px and wider (`min-width`) | An open drawer moves the main frame aside.                                                                                                                                                   |
+| 1279 px and narrower            | The prompt line shows short counts.                                                                                                                                                          |
+| 901 px to 1279 px               | The side column is a strip below the main frame, and its keys frame hides. An open drawer or viewer covers the main frame.                                                                   |
+| 900 px and narrower             | The glass fills the window and the page scrolls. The nav rail is above the main frame, in columns. The drawer is a page. The prompt line and the F-key bar stay at the bottom of the window. |
+| 760 px and narrower             | The F-key bar has two rows.                                                                                                                                                                  |
 
-Use a container query when a component depends on the width of its container.
+A component depends on the width of its container, not on the viewport. Use a container query for its narrow layout. The scroll area of the main frame and the body of the drawer are the container `main`. A setup form (`e84-setup`) is the container `setup`.
+
+| Container width         | Change                                                                                                                                                              |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `main`, 860 px or less  | A split (`e84-split`) stacks. A table without row headings shows each row as a block, and each cell shows its column heading. `client/tables.js` sets the headings. |
+| `main`, 760 px or less  | The chat workspace shows one pane.                                                                                                                                  |
+| `main`, 700 px or less  | A list row shows its mark and its title. The highlighted row shows the full title and its details.                                                                  |
+| `setup`, 720 px or less | A form row has one column.                                                                                                                                          |
+
+The plans list hides its cover and board columns in steps, and has its own widths in `plan-tile.css`.
 
 ## Page shell
 
@@ -228,6 +238,8 @@ Every action has a key, shown in brackets before its word. The prompt line shows
 - F1 to F10 press the keys of the F-key bar: 1 Help, 2 Plans, 3 Runs, 4 Chats, 5 Modem, 6 Log, 7 Find, 8 Answer, 9 Setup, 10 Quit. Modem is the activity page. Answer opens what waits on you. Quit leaves the current view.
 - The arrows move. Up and Down move the highlight. J and K do the same. Right goes one step deeper. Left goes one step back.
 - The highlight crosses the section headings. `[` and `]` go to the first row of the previous or next section.
+- Home and End go to the first and the last row of the current level. Page Up and Page Down move ten rows.
+- On a Setup page, F9 opens the next Setup page.
 - On an open item, N and P open the next and previous item of its list. Left goes back to the row of the item that is open.
 - Tab moves between the regions. The navigator and the list each keep one Tab stop, at the highlighted row or the current view.
 - E edits the latest plan revision, a plan request with no revision, or the target on a target page.

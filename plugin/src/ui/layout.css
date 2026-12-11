@@ -397,8 +397,55 @@ main.e84-frame:focus {
 		padding-right: calc(var(--space-6) + var(--drawer-w) + var(--space-4));
 	}
 }
+@container main (max-width: 860px) {
+	.e84-split {
+		flex-direction: column;
+		align-items: stretch;
+	}
+	.e84-split > .e84-split__side,
+	.e84-split > .e84-split__list {
+		flex-basis: auto;
+	}
+}
+@media (min-width: 901px) and (max-width: 1279px) {
+	.e84-main:has(> .e84-col--side) {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		grid-template-rows: minmax(0, 1fr) auto;
+	}
+	.e84-main:has(> .e84-rail):has(> .e84-col--side) {
+		grid-template-columns: var(--rail-w) minmax(0, 1fr);
+	}
+	.e84-main:has(> .e84-col--side) > .e84-rail {
+		grid-row: 1 / -1;
+	}
+	.e84-main > .e84-col--side {
+		grid-column: -2 / -1;
+		flex-direction: row;
+		align-items: flex-start;
+		gap: var(--space-4);
+		width: auto;
+		max-height: 30vh;
+	}
+	main.e84-frame:has(.e84-drawer, .e84-viewer) > .e84-frame__title {
+		visibility: hidden;
+	}
+	.e84-main > .e84-col--side > * {
+		flex: 1 1 0;
+		min-width: 0;
+	}
+	.e84-main > .e84-col--side > .e84-frame:has(> .e84-hints) {
+		display: none;
+	}
+	.e84-main > .e84-col--drawer {
+		flex: 1 1 0;
+		width: auto;
+		min-width: 0;
+	}
+}
 @media (max-width: 900px) {
 	.e84-main {
+		flex: 1 0 auto;
 		flex-direction: column;
 		padding: var(--pad-frame-lg) var(--space-3) var(--space-3);
 	}

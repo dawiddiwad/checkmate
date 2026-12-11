@@ -123,7 +123,7 @@
 	flex: none;
 	margin-top: auto;
 }
-@media (max-width: 900px) {
+@container main (max-width: 760px) {
 	.e84-chat {
 		grid-template-columns: minmax(0, 1fr);
 	}

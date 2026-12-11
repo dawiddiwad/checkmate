@@ -46,6 +46,7 @@
 	display: flex;
 	flex-direction: column;
 	gap: var(--space-3);
+	container: main / inline-size;
 }
 .e84-drawer__top {
 	display: flex;
@@ -140,11 +141,22 @@
 .e84-drawer__top.is-sel {
 	text-shadow: inherit;
 }
+@media (min-width: 901px) and (max-width: 1279px) {
+	.e84-drawer {
+		inset: -4px;
+		width: auto;
+		max-width: none;
+	}
+}
 @media (max-width: 900px) {
 	.e84-drawer {
 		position: fixed;
 		inset: 0 0 76px 0;
 		width: auto;
 		max-width: none;
+		padding-top: var(--pad-main);
+	}
+	.e84-drawer > .e84-frame__title {
+		top: 0;
 	}
 }

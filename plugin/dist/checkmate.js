@@ -48963,12 +48963,13 @@ var settingsPages = [
   { path: "/settings/services", label: "Services" }
 ];
 function settingsNav(current2) {
-  return html2`<nav class="e84-tabs e84-tabs--bios" aria-label="Settings pages">
+  return html2`<nav class="e84-tabs e84-tabs--bios" aria-label="Settings pages" data-page-tabs>
 		${settingsPages.map(
     (page2) => html2`<a class="e84-tab" href="${page2.path}" ${page2.path === current2 ? html2`aria-current="page"` : ""}
 					>${page2.label}</a
 				>`
   )}
+		<span class="e84-hint e84-tabs__key">${key({ name: "F9" })} next page</span>
 	</nav>`;
 }
 function settingsPage(current2, title2, subjects, body2, status2) {

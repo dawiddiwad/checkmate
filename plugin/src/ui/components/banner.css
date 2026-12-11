@@ -54,6 +54,20 @@
 	font-size: 30px;
 	line-height: 32px;
 }
+@media (min-width: 901px) and (max-width: 1279px) {
+	.e84-main > .e84-col--side > .e84-banner {
+		box-shadow: none;
+		margin: 0;
+	}
+	.e84-col--side > .e84-banner .e84-banner__box {
+		gap: var(--space-1);
+		padding: var(--space-1) var(--space-4) var(--space-2);
+	}
+	.e84-col--side > .e84-banner .e84-banner__figure {
+		font-size: 30px;
+		line-height: 32px;
+	}
+}
 @media (max-width: 760px) {
 	.e84-banner--bar .e84-banner__box {
 		flex-direction: column;

@@ -248,6 +248,16 @@ export function step(by, to = null) {
 	remember()
 }
 
+const leaps = { Home: -Infinity, End: Infinity, PageUp: -10, PageDown: 10 }
+
+export function leap(key) {
+	const rows = rowsAt()
+	const at = Math.max(0, rows.indexOf(current()))
+	const to = Math.min(rows.length - 1, Math.max(0, at + leaps[key]))
+	if (to === at) return tell(leaps[key] > 0 ? 'This is the last row.' : 'This is the first row.')
+	step(leaps[key] > 0 ? 1 : -1, to)
+}
+
 function enterList() {
 	if (state.chosenBuild) {
 		state.chosenBuild = null

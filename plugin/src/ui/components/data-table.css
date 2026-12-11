@@ -33,6 +33,9 @@
 	border-bottom-color: var(--rule-faint);
 	vertical-align: top;
 }
+.e84-table :is(td, th) {
+	overflow-wrap: break-word;
+}
 .e84-table :is(td, th):last-child {
 	padding-right: 0;
 }
@@ -107,4 +110,49 @@
 }
 .e84-table--record {
 	table-layout: fixed;
+}
+@container main (max-width: 860px) {
+	.e84-tablewrap > .e84-table:not(:has(tbody th)),
+	.e84-tablewrap > .e84-table:not(:has(tbody th)) > tbody {
+		display: block;
+	}
+	.e84-tablewrap > .e84-table:not(:has(tbody th)) > thead {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip: rect(0 0 0 0);
+	}
+	.e84-tablewrap > .e84-table:not(:has(tbody th)) > tbody > tr {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0 var(--space-5);
+		padding: var(--space-1) var(--space-2);
+		border-bottom: var(--frame-single) var(--rule-faint);
+	}
+	.e84-tablewrap > .e84-table:not(:has(tbody th)) > tbody > tr > td {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0 var(--space-2);
+		min-width: 0;
+		height: auto;
+		padding: 0;
+		border: 0;
+		white-space: normal;
+		text-align: left;
+	}
+	.e84-tablewrap > .e84-table:not(:has(tbody th)) > tbody > tr > td:empty {
+		display: none;
+	}
+	.e84-tablewrap > .e84-table:not(:has(tbody th)) > tbody > tr > td[data-th]:not([data-th=''])::before {
+		content: attr(data-th);
+		color: var(--muted);
+	}
+	.e84-tablewrap
+		> .e84-table:not(:has(tbody th))
+		> tbody
+		> tr:is(.is-sel, .is-open, .e84-tr--selected)
+		> td[data-th]::before {
+		color: inherit;
+	}
 }

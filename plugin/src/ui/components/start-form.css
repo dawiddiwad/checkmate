@@ -166,10 +166,20 @@
 	gap: var(--space-3);
 }
 
-@media (max-width: 900px) {
+@container setup (max-width: 720px) {
 	.e84-edit .e84-setup__row {
 		grid-template-columns: minmax(0, 1fr);
 	}
+}
+@container setup (max-width: 480px) {
+	.e84-start__frame .e84-setup__row {
+		grid-template-columns: minmax(0, 1fr);
+	}
+	.e84-start__frame .e84-setup__help {
+		grid-column: 1;
+	}
+}
+@media (max-width: 900px) {
 	.e84-start__folds,
 	.e84-start__actions {
 		padding-inline: 0;

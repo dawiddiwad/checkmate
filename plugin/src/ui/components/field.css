@@ -156,6 +156,7 @@
 	display: flex;
 	flex-direction: column;
 	gap: var(--space-1);
+	container: setup / inline-size;
 }
 .e84-setup__row {
 	display: grid;
@@ -235,7 +236,7 @@
 	border-top: var(--frame-double) var(--amber);
 	margin-top: auto;
 }
-@media (max-width: 900px) {
+@container setup (max-width: 720px) {
 	.e84-setup__row {
 		grid-template-columns: minmax(0, 1fr);
 		padding-bottom: var(--space-2);

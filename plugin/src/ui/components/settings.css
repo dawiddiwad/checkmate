@@ -85,11 +85,19 @@
 .e84-routes :is(code, .e84-check) {
 	white-space: nowrap;
 }
-@media (max-width: 900px) {
+@container setup (max-width: 560px) {
 	.e84-services .e84-setup__row {
 		grid-template-columns: minmax(0, 1fr);
 	}
 	.e84-services .e84-setup__help {
 		grid-column: 1;
+	}
+}
+@container main (max-width: 860px) {
+	.e84-split--recipes > .e84-split__list {
+		flex-basis: auto;
+	}
+	.e84-services + .e84-split__side {
+		order: -1;
 	}
 }

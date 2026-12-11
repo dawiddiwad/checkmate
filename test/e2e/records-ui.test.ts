@@ -468,3 +468,52 @@ test('Reorder the assertions of a test and of a step from the keyboard', async (
 		['A4', 'A3']
 	)
 })
+
+test('A split view window shows each page without a sideways scroll and keeps the key bar and the highlight in view', async ({
+	t,
+}) => {
+	const { page, go } = await demo(t)
+	const fits = () =>
+		page.evaluate(() => {
+			const bar = document.querySelector('.e84-fbar')!.getBoundingClientRect()
+			const row = document.querySelector('.is-sel')?.getBoundingClientRect()
+			return {
+				sideways: document.documentElement.scrollWidth > window.innerWidth,
+				barInView: bar.top >= 0 && bar.bottom <= window.innerHeight,
+				rowInView: !row || (row.top >= 0 && row.bottom <= bar.top),
+			}
+		})
+	for (const width of [960, 640]) {
+		await page.setViewportSize({ width, height: 800 })
+		for (const path of ['/', '/plans/checkout', '/runs', '/activity', '/log', '/settings/targets']) {
+			await go(path)
+			assert.deepEqual(await fits(), { sideways: false, barInView: true, rowInView: true }, `${path} at ${width}`)
+		}
+		await go('/plans/checkout?view=all')
+		await page.keyboard.press('ArrowRight')
+		await page.waitForFunction(() => document.activeElement?.matches('[data-row]'))
+		await page.keyboard.press('End')
+		assert.deepEqual(await fits(), { sideways: false, barInView: true, rowInView: true }, `last row at ${width}`)
+	}
+})
+
+test('Home and End go to the first and the last row, and F9 on a Setup page opens the next Setup page', async ({
+	t,
+}) => {
+	const { page, go } = await demo(t)
+	await go('/plans/checkout?view=all')
+	await page.keyboard.press('ArrowRight')
+	await page.waitForFunction(() => document.activeElement?.matches('[data-row]'))
+	const keys = await page
+		.locator('[data-list] [data-row]:visible')
+		.evaluateAll((rows) => rows.map((row) => row.getAttribute('data-key')))
+	await page.keyboard.press('End')
+	assert.equal(await focused(page), keys.at(-1))
+	await page.keyboard.press('Home')
+	assert.equal(await focused(page), keys[0])
+	await go('/settings/targets')
+	for (const next of ['/settings/recipes', '/settings/harness', '/settings/services', '/settings/targets']) {
+		await page.keyboard.press('F9')
+		await page.waitForURL((address) => address.pathname === next)
+	}
+})

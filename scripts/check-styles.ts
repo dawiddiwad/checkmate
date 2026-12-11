@@ -11,7 +11,7 @@ const rawColour = new RegExp(
 )
 const spacingProperty = /^(?:(?:row-|column-)?gap|(?:padding|margin)(?:-[a-z-]+)?)$/
 const rawLength = /(?<![\w.-])-?(?:\d+\.?\d*|\.\d+)(?:px|rem|em)\b/g
-const breakpoints = ['760px', '900px', '1279px', '1280px']
+const breakpoints = ['760px', '900px', '901px', '1279px', '1280px']
 const componentBreakpoints: Record<string, string[]> = {}
 const files = readdirSync(ui, { recursive: true })
 	.map(String)

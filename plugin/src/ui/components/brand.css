@@ -34,6 +34,7 @@
 	line-height: 61px;
 	letter-spacing: 0.02em;
 	color: var(--amber);
+	white-space: nowrap;
 }
 .e84-logo--xl {
 	font-size: 136px;

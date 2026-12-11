@@ -59,6 +59,11 @@
 	padding: 0 var(--space-5);
 	color: var(--ink);
 }
+.e84-tabs__key {
+	margin-left: auto;
+	padding: 0 var(--space-5);
+	min-height: var(--row-h);
+}
 .e84-tabs--bios .e84-tab[aria-selected='true'],
 .e84-tabs--bios .e84-tab[aria-current='page'] {
 	background: var(--amber);

@@ -251,9 +251,20 @@
 	--e84-cols: 36px 52px 6ch minmax(0, 1fr) auto;
 }
 
-@media (max-width: 900px) {
+@container main (max-width: 860px) {
 	.e84-plan-side {
 		padding-top: 0;
+	}
+}
+@container main (max-width: 700px) {
+	.e84-list--rules {
+		--e84-cols: 36px 52px 6ch minmax(0, 1fr);
+	}
+	.e84-list--rules .e84-row__id {
+		display: block;
+	}
+	.e84-list--rules .e84-row.is-sel:not(.is-open) > .e84-row__meta {
+		grid-column: 4 / -1;
 	}
 }
 

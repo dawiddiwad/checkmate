@@ -225,7 +225,13 @@
 	line-height: 32px;
 }
 
-@media (max-width: 760px) {
+@container main (max-width: 700px) {
+	.e84-activity .e84-list {
+		--e84-cols: 0 15ch minmax(0, 1fr);
+	}
+	.e84-perms .e84-list {
+		--e84-cols: 0 6ch minmax(0, 1fr);
+	}
 	.e84-compare {
 		grid-template-columns: minmax(0, 1fr);
 	}

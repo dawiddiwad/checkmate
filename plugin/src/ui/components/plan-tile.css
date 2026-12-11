@@ -8,6 +8,7 @@
 	--e84-cols: 22px 16ch 180px minmax(0, 1fr) 150px 120px 56px 56px;
 	flex: 1 1 auto;
 	min-height: 0;
+	overflow-x: hidden;
 	overflow-y: auto;
 	display: flex;
 	flex-direction: column;
@@ -19,6 +20,10 @@
 	display: block;
 	letter-spacing: normal;
 	line-height: inherit;
+}
+.e84-planrow__head > * {
+	white-space: nowrap;
+	overflow: hidden;
 }
 .e84-planrow__head {
 	position: sticky;
@@ -142,25 +147,23 @@
 	gap: 0 var(--space-4);
 	padding: var(--space-2) var(--space-5) 0;
 }
-@media (max-width: 1279px) {
+@container main (max-width: 950px) {
 	.e84-plans__list {
-		--e84-cols: 22px 16ch 180px minmax(0, 1fr) 56px 56px;
+		--e84-cols: 22px 16ch 180px minmax(0, 1fr) 150px 56px 56px;
 	}
-	.e84-plans__list :is(.e84-planrow__board, .e84-planrow__cover) {
+	.e84-plans__list .e84-planrow__cover {
 		display: none;
 	}
 }
-@media (max-width: 900px) {
-	.e84-head {
-		flex-wrap: wrap;
-	}
-	.e84-frame__scroll > .e84-plans[data-region],
+@container main (max-width: 880px) {
 	.e84-plans__list {
-		flex: 0 0 auto;
-		overflow: visible;
+		--e84-cols: 22px 16ch 180px minmax(0, 1fr) 56px 56px;
+	}
+	.e84-plans__list .e84-planrow__board {
+		display: none;
 	}
 }
-@media (max-width: 760px) {
+@container main (max-width: 620px) {
 	.e84-plans__list {
 		--e84-cols: 22px minmax(0, 1fr) minmax(0, 1fr) 56px 56px;
 	}
@@ -174,5 +177,17 @@
 	.e84-planrow__more {
 		flex-direction: column;
 		align-items: flex-start;
+	}
+}
+@media (max-width: 1279px) {
+	.e84-head {
+		flex-wrap: wrap;
+	}
+}
+@media (max-width: 900px) {
+	.e84-frame__scroll > .e84-plans[data-region],
+	.e84-plans__list {
+		flex: 0 0 auto;
+		overflow: visible;
 	}
 }

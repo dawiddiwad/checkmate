@@ -55,12 +55,17 @@
 	align-self: stretch;
 	margin-bottom: var(--space-2);
 }
-@media (max-width: 760px) {
+@container main (max-width: 700px) {
 	.e84-instance {
-		grid-template-columns: 52px minmax(0, 1fr) auto;
+		grid-template-columns: 52px minmax(0, 1fr);
 	}
 	.e84-instance__url,
-	.e84-instance__note {
+	.e84-instance__note,
+	.e84-instance__act {
 		grid-column: 2 / -1;
+	}
+	.e84-instance__act {
+		justify-self: start;
+		order: 1;
 	}
 }

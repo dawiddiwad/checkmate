@@ -21,6 +21,7 @@ import { chatView, replaceAddress, review, state } from './page-state.js'
 import { restoreReviewPicks } from './picks.js'
 import { attachScrollMark } from './scroll-mark.js'
 import { attachStatusBar, showHints } from './status-bar.js'
+import { attachTables } from './tables.js'
 import { attachTheme } from './theme.js'
 
 replaceAddress()
@@ -42,6 +43,7 @@ attachLive()
 attachLists()
 attachMenus()
 attachScrollMark()
+attachTables()
 
 const docked = new window.ResizeObserver(() => dockRoom())
 for (const element of document.querySelectorAll('[data-bulk], [data-say-strip]')) docked.observe(element)

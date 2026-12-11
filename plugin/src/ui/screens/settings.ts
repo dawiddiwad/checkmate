@@ -55,13 +55,14 @@ const settingsPages = [
 ]
 
 function settingsNav(current: string) {
-	return html`<nav class="e84-tabs e84-tabs--bios" aria-label="Settings pages">
+	return html`<nav class="e84-tabs e84-tabs--bios" aria-label="Settings pages" data-page-tabs>
 		${settingsPages.map(
 			(page) =>
 				html`<a class="e84-tab" href="${page.path}" ${page.path === current ? html`aria-current="page"` : ''}
 					>${page.label}</a
 				>`
 		)}
+		<span class="e84-hint e84-tabs__key">${key({ name: 'F9' })} next page</span>
 	</nav>`
 }
 

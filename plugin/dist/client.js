@@ -1631,6 +1631,13 @@
       }[state.level] : null
     },
     {
+      caps: ["Home", "End", "PgUp", "PgDn"],
+      help: "Go to the first or the last row where you are. Page Up and Page Down move ten rows.",
+      test: (event) => ["Home", "End", "PageUp", "PageDown"].includes(event.key) && plain(event) && rowsAt().length > 0,
+      run: (event) => leap(event.key),
+      hint: () => null
+    },
+    {
       cap: "\u2192",
       caps: ["\u2192", "Enter"],
       help: "Go one step deeper: open the plan, enter the list, open the record. On a file of evidence, the first press shows its preview and the next press opens its full view. An area of rules or a section of a page expands. Enter on an open section collapses it.",
@@ -1802,7 +1809,9 @@
     const key = document.querySelector(`[data-fkey="${match[1]}"]`);
     if (!key) return false;
     event.preventDefault();
-    key.click();
+    const tabs = key.matches('[aria-current="page"]') ? [...document.querySelectorAll("[data-page-tabs] a")] : [];
+    const next = tabs[(tabs.findIndex((tab) => tab.matches('[aria-current="page"]')) + 1) % tabs.length];
+    (next ?? key).click();
     return true;
   }
   function attachKeyboard() {
@@ -2443,6 +2452,14 @@
     showPath();
     showHints();
     remember();
+  }
+  var leaps = { Home: -Infinity, End: Infinity, PageUp: -10, PageDown: 10 };
+  function leap(key) {
+    const rows = rowsAt();
+    const at = Math.max(0, rows.indexOf(current()));
+    const to = Math.min(rows.length - 1, Math.max(0, at + leaps[key]));
+    if (to === at) return tell(leaps[key] > 0 ? "This is the last row." : "This is the first row.");
+    step(leaps[key] > 0 ? 1 : -1, to);
   }
   function enterList() {
     if (state.chosenBuild) {
@@ -4337,6 +4354,25 @@
     update();
   }
 
+  // plugin/src/ui/client/tables.js
+  function labelCells(table) {
+    const heads = [...table.querySelectorAll("thead th")].map((head) => head.textContent.trim());
+    for (const row of table.tBodies[0]?.rows ?? [])
+      for (const cell of row.cells) {
+        const head = heads[cell.cellIndex] ?? "";
+        if (cell.dataset.th !== head) cell.dataset.th = head;
+      }
+  }
+  function attachTables() {
+    const scroller = document.querySelector("[data-scroll]");
+    if (!scroller) return;
+    const label = () => {
+      for (const table of scroller.querySelectorAll(".e84-tablewrap > table")) labelCells(table);
+    };
+    label();
+    new window.MutationObserver(label).observe(scroller, { childList: true, subtree: true });
+  }
+
   // plugin/src/ui/client/theme.js
   function applySwitch(button) {
     const root = document.documentElement;
@@ -4391,6 +4427,7 @@
   attachLists();
   attachMenus();
   attachScrollMark();
+  attachTables();
   var docked = new window.ResizeObserver(() => dockRoom());
   for (const element2 of document.querySelectorAll("[data-bulk], [data-say-strip]")) docked.observe(element2);
   dockRoom();

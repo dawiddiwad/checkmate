@@ -158,6 +158,9 @@
 	}
 }
 @media (max-width: 900px) {
+	html {
+		scroll-padding-bottom: calc(var(--fkey-h) + var(--row-h) + var(--space-6));
+	}
 	.e84-bar {
 		position: sticky;
 		bottom: 0;
@@ -180,6 +183,9 @@
 	}
 }
 @media (max-width: 760px) {
+	html {
+		scroll-padding-bottom: calc(2 * var(--fkey-h) + var(--row-h) + var(--space-6));
+	}
 	.e84-fbar {
 		grid-template-columns: repeat(5, minmax(0, 1fr));
 		height: auto;

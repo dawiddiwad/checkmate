@@ -267,14 +267,25 @@
 	color: inherit;
 	text-shadow: none;
 }
-@media (max-width: 760px) {
-	.e84-list,
-	.e84-list--words {
+@container main (max-width: 700px) {
+	.e84-list {
 		--e84-cols: 36px 52px minmax(0, 1fr);
+	}
+	.e84-list--words {
+		--e84-cols: 36px 14ch minmax(0, 1fr);
 	}
 	.e84-row__id,
 	.e84-row__meta {
 		display: none;
+	}
+	.e84-row.is-sel > .e84-row__title {
+		white-space: normal;
+	}
+	.e84-row.is-sel:not(.is-open) > .e84-row__meta {
+		display: block;
+		grid-column: 3 / -1;
+		max-width: none;
+		text-align: left;
 	}
 	.e84-row__options,
 	.e84-row__extra {

@@ -131,6 +131,16 @@
 		align-self: auto;
 	}
 	.e84-rail__tree {
-		max-height: 40vh;
+		display: block;
+		columns: 3 200px;
+		column-gap: var(--space-5);
+		overflow: visible;
+	}
+	.e84-rail__sec,
+	.e84-rail__nav {
+		break-inside: avoid;
+	}
+	.e84-rail__tree > .e84-rail__section {
+		break-after: avoid;
 	}
 }

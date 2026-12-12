@@ -166,12 +166,13 @@ An evidence row shows a small picture of an image. Press `Enter` on the row to o
 | `D`                 | Show the address of the file, to open or download it in a browser.      |
 | `Esc`               | Go back to the record.                                                  |
 
-The terminal view draws a picture with two pixels in each character cell. Thus a picture has a low resolution: zoom in to read small text. The terminal view reads a PNG image itself. For a JPEG, a GIF, a WebP image, or a video, it uses `ffmpeg`. If `ffmpeg` is not on the `PATH`, the terminal view gives the address of the file. A video plays at 10 frames each second and has no sound.
+The terminal view draws a picture with four pixels in each character cell. Thus a picture has a low resolution: zoom in to read small text. A picture that is much taller than the screen opens at the width of the screen. Use `↑` `↓` or `PgUp` `PgDn` to move through it. Then use `N` and `P` to show the next or the previous file. The terminal view reads a PNG image itself. For a JPEG, a GIF, a WebP image, or a video, it uses `ffmpeg`. If `ffmpeg` is not on the `PATH`, the terminal view gives the address of the file. A video plays at 10 frames each second and has no sound.
 
 The screen effects are scan lines, dark corners, a glow behind lit text, a short flicker, and a colour split in the logo. They need a terminal with 24-bit colour. A terminal with 256 colours gets the nearest colours. The Contrast theme and `FX:Off` apply as in the browser.
 
 The terminal view has these limits:
 
+- It does not use the image protocol of a terminal. A picture is made of block characters.
 - It does not show an archive or a document file. It gives the address to open in a browser.
 - It does not download a file. It gives the address.
 - A field with suggestions shows no suggestions. Type the value.

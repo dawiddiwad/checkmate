@@ -131,7 +131,7 @@ export function hasClass(node, name) {
 
 export function walk(node, visit) {
 	if (visit(node) === false) return
-	for (const child of node.children ?? []) walk(child, visit)
+	for (const child of node.children ?? []) if (child.tag !== 'template') walk(child, visit)
 }
 
 export function findAll(node, test) {

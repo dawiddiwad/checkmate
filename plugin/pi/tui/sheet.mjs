@@ -384,6 +384,8 @@ export function styleOf(node) {
 	}
 	if (node.attrs['data-ev-image'] !== undefined || node.tag === 'video') style.display = 'picture'
 	if (node.attrs.hidden !== undefined) style.hidden = true
+	if (node.attrs['data-item-summary'] !== undefined) style.display = 'none'
+	if (node.attrs['data-fold-toggle'] !== undefined) Object.assign(style, { before: '', after: '', bold: true })
 	if (node.attrs['data-stale-slot'] !== undefined && !node.children.length) style.display = 'none'
 	return style
 }

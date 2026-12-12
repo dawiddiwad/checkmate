@@ -21,7 +21,7 @@ export function formOf(node) {
 }
 
 export function isControl(node) {
-	if (!node.tag || node.attrs.disabled !== undefined) return false
+	if (!node.tag || node.attrs.disabled !== undefined || has('data-fold-toggle')(node)) return false
 	return (
 		(node.tag === 'a' && node.attrs.href !== undefined) ||
 		node.tag === 'button' ||
@@ -33,7 +33,7 @@ export function isControl(node) {
 }
 
 export function focusable(node) {
-	if (!node.tag || node.attrs.disabled !== undefined) return false
+	if (!node.tag || node.attrs.disabled !== undefined || has('data-fold-toggle')(node)) return false
 	if (isRow(node)) return true
 	if (!isControl(node)) return false
 	if (closest(node, (each) => hasClass(each, 'e84-fbar'))) return false
@@ -67,8 +67,8 @@ export function keyOf(node) {
 	else if (node.tag === 'button')
 		key = `button:${form?.attrs.action ?? ''}|${node.attrs.name ?? ''}=${node.attrs.value ?? ''}|${label}`
 	else if (node.tag === 'input' && (node.attrs.type === 'radio' || node.attrs.type === 'checkbox'))
-		key = `field:${form?.attrs.action ?? ''}|${node.attrs.name ?? ''}=${node.attrs.value ?? ''}`
-	else key = `field:${form?.attrs.action ?? ''}|${node.attrs.name ?? node.attrs.id ?? ''}`
+		key = `field:${form?.attrs.action ?? ''}|${node.attrs.name || node.attrs.id || ''}=${node.attrs.value ?? ''}`
+	else key = `field:${form?.attrs.action ?? ''}|${node.attrs.name || node.attrs.id || ''}`
 	keys.set(node, key)
 	return key
 }

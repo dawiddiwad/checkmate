@@ -893,38 +893,14 @@
     }
   }
 
-  // plugin/src/ui/client/records.js
-  var flashKey = "checkmate-record-flash";
-  var deleteDialog = document.querySelector("[data-delete-dialog]");
-  var undoBox = document.querySelector("[data-undo]");
-  var before = /* @__PURE__ */ new Map();
-  var made = 0;
-  var deleting = null;
-  var undoing = null;
-  var toggleWas = null;
-  var recordKeys = [
-    { caps: ["Ctrl+Enter"], help: "Save the edit form. Checkmate shows the warnings of the save before you leave." },
-    { caps: ["Alt+Enter"], help: "Add an item after the item where you are: a step, an assertion, a reference." },
-    {
-      caps: ["Alt+\u2191", "Alt+\u2193"],
-      help: "Move the item where you are up or down in its list: a rule, a gap, a test, a step, an assertion."
-    },
-    { caps: ["Alt+Delete"], help: "Remove the item where you are." },
-    { caps: ["\u2192", "\u2190"], help: "On a folded step, open or close it. A step opens when the focus enters it." },
-    { caps: ["Esc"], help: "Leave the field. In a step, Esc goes to the step line. Esc again leaves the edit page." },
-    { caps: ["U"], help: "Undo the archive that the notice at the bottom names." }
-  ];
-  function owner(element2) {
-    return element2.parentElement.closest("[data-item], [data-record]");
-  }
-  function fieldValue(field) {
-    const type = field.dataset.type;
+  // plugin/src/ui/client/record-patch.js
+  function fieldValue(type, field) {
     if (type === "bool") return field.checked;
     const text = field.value.trim();
     if (type === "words") return text.split(/[\s,]+/).filter(Boolean);
     if (type === "lines")
       return text.split("\n").map((line) => line.trim()).filter(Boolean);
-    if (type === "command") return text ? fieldValue({ dataset: { type: "lines" }, value: text }) : null;
+    if (type === "command") return text ? fieldValue("lines", { value: text }) : null;
     if (!text) return void 0;
     if (type === "int") return Number(text);
     if (type === "json") return JSON.parse(text);
@@ -943,25 +919,6 @@
     if (next === void 0) delete at[last2];
     else at[last2] = next;
     for (const [parent, key] of trail.reverse()) if (!Object.keys(parent[key]).length) delete parent[key];
-  }
-  function readRecord(scope) {
-    const value = scope.dataset.base ? JSON.parse(scope.dataset.base) : {};
-    for (const field of scope.querySelectorAll("[data-path]"))
-      if (owner(field) === scope) put(value, field.dataset.path, fieldValue(field));
-    for (const list of scope.querySelectorAll("[data-list]")) {
-      if (owner(list) !== scope) continue;
-      const items = [...list.querySelector(":scope > [data-items]").children];
-      const values = "scalar" in list.dataset ? items.map((item) => fieldValue(item.querySelector("[data-path]"))).filter((item) => item !== void 0) : items.map(readRecord);
-      const by = list.dataset.keyBy;
-      if (!by) put(value, list.dataset.list, values);
-      else
-        put(
-          value,
-          list.dataset.list,
-          values.length ? Object.fromEntries(values.map(({ [by]: key, ...rest }) => [key, rest])) : void 0
-        );
-    }
-    return value;
   }
   function same(a, b) {
     return JSON.stringify(a) === JSON.stringify(b);
@@ -1082,6 +1039,68 @@
       return resource && { resource };
     }
   };
+  function replyNotes(reply) {
+    const data = reply.data ?? {};
+    const notes = [...data.warnings ?? [], ...(reply.reasons ?? []).map((reason) => reason.replace(/^warning: /, ""))];
+    const links = [];
+    if (data.invalidated?.approval)
+      notes.push(`The approval of ${data.invalidated.approval} does not carry over. The new revision needs approval.`);
+    if (data.invalidated?.decisions?.length)
+      notes.push(`The edit reopened the decisions ${data.invalidated.decisions.join(", ")}.`);
+    if (data.removed?.length) notes.push(`Removed ${data.removed.join(", ")}.`);
+    for (const gap of data.closedGaps ?? []) notes.push(`${gap.gapId}: ${gap.reason}`);
+    if (data.pinned?.runs?.length) {
+      notes.push("A run in progress keeps the record that it started with.");
+      for (const runId of data.pinned.runs) links.push({ label: `Run ${runId} in progress`, href: `/runs/${runId}` });
+    }
+    if (data.pinned?.leases?.length)
+      notes.push(`${data.pinned.leases.length} granted lease(s) keep the record that they started with.`);
+    return { notes, links };
+  }
+
+  // plugin/src/ui/client/records.js
+  var flashKey = "checkmate-record-flash";
+  var deleteDialog = document.querySelector("[data-delete-dialog]");
+  var undoBox = document.querySelector("[data-undo]");
+  var before = /* @__PURE__ */ new Map();
+  var made = 0;
+  var deleting = null;
+  var undoing = null;
+  var toggleWas = null;
+  var recordKeys = [
+    { caps: ["Ctrl+Enter"], help: "Save the edit form. Checkmate shows the warnings of the save before you leave." },
+    { caps: ["Alt+Enter"], help: "Add an item after the item where you are: a step, an assertion, a reference." },
+    {
+      caps: ["Alt+\u2191", "Alt+\u2193"],
+      help: "Move the item where you are up or down in its list: a rule, a gap, a test, a step, an assertion."
+    },
+    { caps: ["Alt+Delete"], help: "Remove the item where you are." },
+    { caps: ["\u2192", "\u2190"], help: "On a folded step, open or close it. A step opens when the focus enters it." },
+    { caps: ["Esc"], help: "Leave the field. In a step, Esc goes to the step line. Esc again leaves the edit page." },
+    { caps: ["U"], help: "Undo the archive that the notice at the bottom names." }
+  ];
+  function owner(element2) {
+    return element2.parentElement.closest("[data-item], [data-record]");
+  }
+  function readRecord(scope) {
+    const value = scope.dataset.base ? JSON.parse(scope.dataset.base) : {};
+    for (const field of scope.querySelectorAll("[data-path]"))
+      if (owner(field) === scope) put(value, field.dataset.path, fieldValue(field.dataset.type, field));
+    for (const list of scope.querySelectorAll("[data-list]")) {
+      if (owner(list) !== scope) continue;
+      const items = [...list.querySelector(":scope > [data-items]").children];
+      const values = "scalar" in list.dataset ? items.map((item) => item.querySelector("[data-path]")).map((field) => fieldValue(field.dataset.type, field)).filter((item) => item !== void 0) : items.map(readRecord);
+      const by = list.dataset.keyBy;
+      if (!by) put(value, list.dataset.list, values);
+      else
+        put(
+          value,
+          list.dataset.list,
+          values.length ? Object.fromEntries(values.map(({ [by]: key, ...rest }) => [key, rest])) : void 0
+        );
+    }
+    return value;
+  }
   function csrfValue() {
     return document.querySelector('input[name="csrf"]')?.value ?? "";
   }
@@ -1125,24 +1144,6 @@
       list.append(item);
     }
     return list;
-  }
-  function replyNotes(reply) {
-    const data = reply.data ?? {};
-    const notes = [...data.warnings ?? [], ...(reply.reasons ?? []).map((reason) => reason.replace(/^warning: /, ""))];
-    const links = [];
-    if (data.invalidated?.approval)
-      notes.push(`The approval of ${data.invalidated.approval} does not carry over. The new revision needs approval.`);
-    if (data.invalidated?.decisions?.length)
-      notes.push(`The edit reopened the decisions ${data.invalidated.decisions.join(", ")}.`);
-    if (data.removed?.length) notes.push(`Removed ${data.removed.join(", ")}.`);
-    for (const gap of data.closedGaps ?? []) notes.push(`${gap.gapId}: ${gap.reason}`);
-    if (data.pinned?.runs?.length) {
-      notes.push("A run in progress keeps the record that it started with.");
-      for (const runId of data.pinned.runs) links.push({ label: `Run ${runId} in progress`, href: `/runs/${runId}` });
-    }
-    if (data.pinned?.leases?.length)
-      notes.push(`${data.pinned.leases.length} granted lease(s) keep the record that they started with.`);
-    return { notes, links };
   }
   function nextAddress(form, reply) {
     const data = reply.data ?? {};

@@ -23,6 +23,12 @@ const client = await build({
 	platform: 'browser',
 	format: 'iife',
 })
+const recordPatch = await build({
+	...shared,
+	entryPoints: [fileURLToPath(new URL('../plugin/src/ui/client/record-patch.js', import.meta.url))],
+	platform: 'neutral',
+	format: 'esm',
+})
 // The review UI serves one stylesheet: these files of plugin/src/ui/, joined in this order.
 // tokens.css comes first. The order after it keeps the cascade: when two rules in different files
 // can set the same property of one element with the same specificity, the file of the rule that
@@ -101,6 +107,7 @@ const style = parts.join('\n')
 const outputs: Array<[URL, string]> = [
 	[new URL('../plugin/dist/checkmate.js', import.meta.url), cli.outputFiles[0].text],
 	[new URL('../plugin/dist/client.js', import.meta.url), client.outputFiles[0].text],
+	[new URL('../plugin/dist/record-patch.js', import.meta.url), recordPatch.outputFiles[0].text],
 	[new URL('../plugin/dist/style.css', import.meta.url), style],
 ]
 for (const [output, text] of outputs) {

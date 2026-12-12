@@ -2,7 +2,7 @@ import { closest, find, findAll, hasClass, parseHtml, textOf } from './html.mjs'
 import { cellsOf, frameBox, layout, layoutChildren, wrap } from './layout.mjs'
 import { paint, splitLogo } from './crt.mjs'
 import { pictureCells } from './picture.mjs'
-import { deleteSummary } from './records.mjs'
+import { addItem, deleteSummary, moveItem, readRecord, recordChange, removeItem, savedNotes } from './records.mjs'
 import { createPictures, createViewer } from './viewer.mjs'
 import { bulkActions, bulkCopy, bulkRequest, defectsAddress } from './bulk.mjs'
 import {
@@ -107,6 +107,8 @@ export function createScreen({
 		anchor: null,
 		rangeBase: null,
 		undo: null,
+		before: new Map(),
+		made: 0,
 		flash: '',
 	}
 
@@ -122,6 +124,12 @@ export function createScreen({
 		const target = form && find(form, (each) => each.tag === 'select' && each.attrs.name === 'target')
 		const option = target?.children.filter((each) => each.tag === 'option')[view.selected(target)]
 		return option ? (option.attrs.value ?? textOf(option).trim()) : undefined
+	}
+
+	const asSent = {
+		value: initialValue,
+		checked: (node) => node.attrs.checked !== undefined,
+		selected: initialChoice,
 	}
 
 	const view = {
@@ -559,6 +567,7 @@ export function createScreen({
 							`Checkmate cannot show this file here (${reply.type}). Open ${agent.origin}${reply.path} in a browser.`
 					)
 		state.regions = regionsOf(state.doc)
+		state.before = new Map(findAll(state.doc, attr('data-record')).map((form) => [form, readRecord(form, asSent)]))
 		state.focus = {}
 		state.typing = false
 		if (fresh) {
@@ -604,6 +613,7 @@ export function createScreen({
 
 	function refresh() {
 		if (state.busy || state.typing || ['confirm', 'find', 'viewer'].includes(state.overlay?.kind)) return
+		if (state.before.size) return
 		load(state.path, { push: false, fresh: false })
 	}
 
@@ -673,6 +683,7 @@ export function createScreen({
 	}
 
 	function submit(form, submitter) {
+		if (form.attrs['data-record'] !== undefined) return saveRecord(form)
 		const { fields, missing } = formFields(form, submitter, view)
 		if (missing.length) {
 			setFocus(missing[0])
@@ -691,6 +702,71 @@ export function createScreen({
 				url.searchParams.set(node.attrs.name, value)
 		}
 		return load(url.pathname + url.search)
+	}
+
+	function firstField(item) {
+		const fields = findAll(item, (node) => isTextField(node) || node.tag === 'select')
+		const text = fields.find((node) => node.tag === 'textarea')
+		if (text) return text
+		return (
+			fields.find((node) => node.attrs.readonly === undefined && node.attrs['data-next-id'] === undefined) ??
+			fields[0]
+		)
+	}
+
+	function addTo(list, after) {
+		state.made += 1
+		const item = addItem(list, after, `n${state.made}`, view)
+		setFocus(firstField(item) ?? list)
+	}
+
+	function dropItem(item) {
+		const list = closest(item, attr('data-list'))
+		const next = removeItem(item)
+		setFocus((next && firstField(next)) ?? find(list, attr('data-list-add')) ?? list)
+	}
+
+	function shiftItem(item, step) {
+		if (find(item, attr('data-item-move')) && moveItem(item, step)) changed()
+	}
+
+	function recordKey(name, focus) {
+		const item = focus && closest(focus, attr('data-item'))
+		if (!item || !closest(item, attr('data-record'))) return false
+		if (name === 'alt+up' || name === 'alt+down') shiftItem(item, name === 'alt+up' ? -1 : 1)
+		else if (name === 'alt+enter') addTo(closest(item, attr('data-list')), item)
+		else if (name === 'alt+delete' || name === 'alt+backspace') dropItem(item)
+		else return false
+		return true
+	}
+
+	async function saveRecord(form) {
+		const empty = findAll(form, (node) => node.attrs['data-path'] && node.attrs.required !== undefined).find(
+			(node) => isTextField(node) && !view.value(node).trim()
+		)
+		if (empty) {
+			setFocus(empty)
+			return say('Fill in this field first, then save.')
+		}
+		let input
+		try {
+			input = recordChange(form, state.before.get(form), view)
+		} catch (error) {
+			return say(error.message)
+		}
+		if (!input) return say('No changes. Nothing is saved.')
+		const { reply, error } = await record(form.attrs.action, input)
+		if (error) return say(error)
+		const data = reply.data ?? {}
+		for (const node of findAll(form, attr('data-path'))) {
+			state.drafts.delete(keyOf(node))
+			state.checks.delete(keyOf(node))
+			state.selects.delete(keyOf(node))
+		}
+		state.flash = [`Saved ${reply.subject}.`, ...savedNotes(reply)].join(' · ')
+		load(data.planId && data.revision ? `/plans/${data.planId}@${data.revision}` : form.attrs['data-next'], {
+			push: false,
+		})
 	}
 
 	function setFocus(node) {
@@ -773,6 +849,10 @@ export function createScreen({
 		if (['data-act-cancel', 'data-keys-close', 'data-confirm-no'].some(has)) return closeOverlay()
 		if (has('data-copy')) return copyDefects(defectsAddress(planOf(), [button.attrs['data-copy']]), '1 defect')
 		if (has('data-record-action')) return recordAct(button)
+		if (has('data-list-add')) return addTo(closest(button, attr('data-list')), null)
+		if (has('data-item-remove')) return dropItem(closest(button, attr('data-item')))
+		if (has('data-item-move'))
+			return shiftItem(closest(button, attr('data-item')), Number(button.attrs['data-item-move']))
 		const form = formOf(button)
 		if (!form) return say('This control needs the review UI in a browser.')
 		if ((button.attrs.type ?? 'submit') !== 'submit') return say('This control needs the review UI in a browser.')
@@ -1200,6 +1280,7 @@ export function createScreen({
 		const at = Math.min(state.caret, chars.length)
 		const multiline = node.tag === 'textarea'
 		const store = (next, caret) => {
+			if (node.attrs.readonly !== undefined) return say('Checkmate sets this field.')
 			state.drafts.set(keyOf(node), next.join(''))
 			state.caret = caret
 			changed()
@@ -1280,6 +1361,7 @@ export function createScreen({
 		}
 		if (overlay?.kind === 'confirm') return confirmKey(name, text)
 		const focus = focusNode()
+		if (!overlay && recordKey(name, focus)) return
 		if (
 			focus &&
 			state.typing &&

@@ -1,8 +1,10 @@
 import { closest, find, findAll, hasClass, parseHtml, textOf } from './html.mjs'
-import { cellsOf, frameBox, layout, layoutChildren } from './layout.mjs'
+import { cellsOf, frameBox, layout, layoutChildren, wrap } from './layout.mjs'
 import { paint, splitLogo } from './crt.mjs'
 import { pictureCells } from './picture.mjs'
+import { deleteSummary } from './records.mjs'
 import { createPictures, createViewer } from './viewer.mjs'
+import { bulkActions, bulkCopy, bulkRequest, defectsAddress } from './bulk.mjs'
 import {
 	alertText,
 	focusable,
@@ -10,7 +12,9 @@ import {
 	formOf,
 	initialChoice,
 	initialValue,
+	isControl,
 	isRow,
+	isRowControl,
 	isTextField,
 	keyOf,
 	regionsOf,
@@ -28,7 +32,11 @@ const keysHelp = [
 	['Tab', 'Go to the next region: navigator, list, record, status line.'],
 	['1 … 9', 'Choose a numbered option of the highlighted row or record.'],
 	['N P', 'On an open record, open the next or previous record of the list.'],
-	['Space', 'Set or clear a check box. Choose a radio option. Change a select.'],
+	['Space', 'Select the highlighted record, to act on several records. Set or clear a check box.'],
+	['Shift+↑ ↓', 'Select the records on the way.'],
+	['[ ]', 'Go to the previous or next section of the list.'],
+	['U', 'Undo the archive that the status line names.'],
+	['Mouse', 'Press a row, a link, or a button. The wheel scrolls.'],
 	['PgUp PgDn', 'Scroll the region. Home and End go to its first and last stop.'],
 	['E', 'Edit the record of the page.'],
 	['/', 'Find a plan, a defect, or a question.'],
@@ -60,7 +68,15 @@ function messageDoc(title, text) {
 	return root
 }
 
-export function createScreen({ agent, size, requestRender, leave, depth = 'truecolor', ffmpeg = null }) {
+export function createScreen({
+	agent,
+	size,
+	requestRender,
+	leave,
+	depth = 'truecolor',
+	ffmpeg = null,
+	copy = () => {},
+}) {
 	const state = {
 		path: '/',
 		doc: parseHtml(''),
@@ -87,6 +103,11 @@ export function createScreen({ agent, size, requestRender, leave, depth = 'truec
 		timers: new Set(),
 		closed: false,
 		loads: 0,
+		picks: new Set(),
+		anchor: null,
+		rangeBase: null,
+		undo: null,
+		flash: '',
 	}
 
 	const pictures = createPictures({ agent, ffmpeg, changed })
@@ -104,7 +125,9 @@ export function createScreen({ agent, size, requestRender, leave, depth = 'truec
 	}
 
 	const view = {
-		focusable,
+		focusable: (node) => focusable(node) || (isRowControl(node) && view.within(node)),
+		hit: (node) => isRow(node) || isControl(node),
+		picking: () => state.picks.size > 0,
 		revealed(node) {
 			if (node === state.overlay?.node) return true
 			if (node.attrs['data-extra'] !== undefined) return state.revealed.has(extraKey(node))
@@ -120,6 +143,7 @@ export function createScreen({ agent, size, requestRender, leave, depth = 'truec
 		value: (node) => state.drafts.get(keyOf(node)) ?? initialValue(node),
 		caret: (node) => (state.typing && node === focusNode() ? state.caret : null),
 		checked(node) {
+			if (node.attrs['data-pick-box'] !== undefined) return state.picks.has(rowOf(node)?.attrs['data-pick'])
 			if (node.attrs.type === 'radio' && state.choices.has(groupKey(node)))
 				return state.choices.get(groupKey(node)) === (node.attrs.value ?? 'on')
 			return state.checks.get(keyOf(node)) ?? node.attrs.checked !== undefined
@@ -282,6 +306,13 @@ export function createScreen({ agent, size, requestRender, leave, depth = 'truec
 		const overlay = state.overlay
 		const ink = { fg: 'ink', bg: 'glass', keep: true }
 		const text = (value, tone = 'ink') => cellsOf(value, { ...ink, fg: tone })
+		const caretCell = { ...glass, caret: true }
+		const choice = (label, at) =>
+			cellsOf(label.slice(0, width).padEnd(width), {
+				...(at === overlay.at ? { fg: 'on', bg: 'fill' } : ink),
+				keep: true,
+				click: at,
+			})
 		if (overlay.kind === 'dialog') {
 			const lines = layoutChildren(overlay.node.children, width, view)
 			overlay.targets = targetsOf(lines)
@@ -290,17 +321,20 @@ export function createScreen({ agent, size, requestRender, leave, depth = 'truec
 					(overlay.targets.find((target) => isTextField(target.node)) ?? overlay.targets[0])?.node ?? null
 				return overlayLines(width)
 			}
-			return { title: overlay.title.toUpperCase(), lines }
+			const target = overlay.targets.find((each) => each.node === overlay.focus)
+			return { title: overlay.title.toUpperCase(), lines, top: target?.top, bottom: target?.bottom }
 		}
 		if (overlay.kind === 'viewer') return { title: viewer.title(), lines: viewer.lines(width, overlay.rows) }
-		if (overlay.kind === 'confirm')
+		if (overlay.kind === 'confirm') {
+			const field =
+				overlay.field === undefined
+					? []
+					: [[], text(`${overlay.field}:`, 'muted'), [...text('> '), ...text(overlay.value), caretCell]]
 			return {
 				title: overlay.title.toUpperCase(),
 				lines: [
-					...layoutChildren([{ text: overlay.text, parent: null }], width, {
-						...view,
-						focusable: () => false,
-					}).map((each) => each.map((cell) => ({ ...cell, ch: cell.ch }))),
+					...overlay.text.split('\n').flatMap((each) => (each ? wrap(text(each), width) : [[]])),
+					...field,
 					[],
 					[
 						...cellsOf(`[ENTER] ${overlay.yes.toUpperCase()}`, { ...ink, fg: 'you', click: 'yes' }),
@@ -309,28 +343,45 @@ export function createScreen({ agent, size, requestRender, leave, depth = 'truec
 					],
 				],
 			}
+		}
 		if (overlay.kind === 'keys')
 			return {
 				title: 'KEYS',
 				lines: [
-					...keysHelp.map(([cap, help]) => [
-						...text(cap.padEnd(12), 'you'),
-						...text(help.slice(0, width - 12)),
-					]),
+					...keysHelp.flatMap(([cap, help]) =>
+						wrap(text(help), Math.max(8, width - 12)).map((each, at) => [
+							...text((at ? '' : cap).padEnd(12), 'you'),
+							...each,
+						])
+					),
 					[],
-					text('[ESC] CLOSE', 'muted'),
+					text('[↑↓] SCROLL   [ESC] CLOSE', 'muted'),
 				],
+				top: overlay.at,
+				bottom: overlay.at + overlay.rows - 1,
 			}
-		const field = [...text('> '), ...text(overlay.query), { ...glass, caret: true }]
-		const results = overlay.results.map((entry, at) => {
-			const tone = at === overlay.at ? { fg: 'on', bg: 'fill' } : { fg: 'ink', bg: 'glass' }
-			const line = `${entry.kind.toUpperCase().padEnd(9)} ${String(entry.id).padEnd(18).slice(0, 18)} ${entry.title}`
-			return cellsOf(line.slice(0, width).padEnd(width), { ...tone, keep: true, click: at })
-		})
-		const none = overlay.query && !results.length ? [text(overlay.note || 'Nothing matches.', 'muted')] : []
+		if (overlay.kind === 'pick')
+			return {
+				title: overlay.title.toUpperCase(),
+				lines: [
+					...overlay.options.map((option, at) => choice(` ${option}`, at)),
+					[],
+					text('[↑↓] CHOOSE   [ENTER] TAKE   [ESC] CLOSE', 'muted'),
+				],
+				top: overlay.at,
+				bottom: overlay.at,
+			}
+		const field = [...text('> '), ...text(overlay.query), caretCell]
+		const results = findEntries(overlay).map((entry, at) =>
+			choice(
+				`${entry.kind.toUpperCase().padEnd(9)} ${String(entry.id).padEnd(18).slice(0, 18)} ${entry.title}`,
+				at
+			)
+		)
+		const note = overlay.note ? [text(overlay.note, 'muted')] : []
 		return {
-			title: 'FIND',
-			lines: [field, [], ...results, ...none, [], text('[↑↓] CHOOSE   [ENTER] GO   [ESC] CLOSE', 'muted')],
+			title: overlay.mode === 'ask' ? 'ASK A FOLLOW-UP' : 'FIND',
+			lines: [field, [], ...results, ...note, [], text('[↑↓] CHOOSE   [ENTER] GO   [ESC] CLOSE', 'muted')],
 		}
 	}
 
@@ -340,12 +391,12 @@ export function createScreen({ agent, size, requestRender, leave, depth = 'truec
 		const boxWidth = whole ? width : Math.min(width - 4, 86)
 		const room = Math.max(1, height - (whole ? 2 : 6))
 		overlay.rows = room
-		const { title, lines } = overlayLines(boxWidth - 4)
-		const target = overlay.targets?.find((each) => each.node === overlay.focus)
+		const { title, lines, top, bottom } = overlayLines(boxWidth - 4)
 		let scroll = Math.min(overlay.scroll ?? 0, Math.max(0, lines.length - room))
-		if (target && target.bottom >= scroll + room) scroll = target.bottom - room + 1
-		if (target && target.top < scroll) scroll = target.top
-		overlay.scroll = scroll
+		if (bottom !== undefined && bottom >= scroll + room) scroll = Math.min(bottom - room + 1, lines.length - room)
+		if (top !== undefined && top < scroll) scroll = top
+		overlay.scroll = Math.max(0, scroll)
+		scroll = overlay.scroll
 		const ink = { fg: 'ink', bg: 'glass' }
 		const body = lines.slice(scroll, scroll + room).map((each) => [{ ...glass }, ...each])
 		while (whole && body.length < room) body.push([])
@@ -361,6 +412,25 @@ export function createScreen({ agent, size, requestRender, leave, depth = 'truec
 		return { x, y, width: boxWidth, height: box.length }
 	}
 
+	function notice(width) {
+		if (!state.message) return []
+		const cells = cellsOf(` ${state.message}`, { fg: 'you', bg: 'panel', keep: true })
+		return wrap(cells, width - 1)
+			.slice(0, 4)
+			.map((each) => [...each, ...Array.from({ length: width - each.length }, () => ({ ch: ' ', bg: 'panel' }))])
+	}
+
+	function bulkStrip(width) {
+		if (!state.picks.size) return []
+		const tone = { fg: 'on', bg: 'fill-you', keep: true }
+		const cells = cellsOf(` ${state.picks.size} SELECTED `, tone)
+		bulkActions(state.picks).forEach(({ action, label }, at) => {
+			cells.push(...cellsOf(` [${at + 1}] ${label.toUpperCase()} `, { ...tone, click: action }))
+		})
+		while (cells.length < width) cells.push({ ...tone, ch: ' ' })
+		return [cells.slice(0, width)]
+	}
+
 	function promptLine(width) {
 		const { prompt } = state.regions
 		if (!prompt) return []
@@ -368,11 +438,7 @@ export function createScreen({ agent, size, requestRender, leave, depth = 'truec
 		const path = find(prompt, (node) => hasClass(node, 'e84-prompt__path'))
 		const right = status ? (layout(status, 400, view)[0] ?? []) : []
 		const room = Math.max(0, width - right.length - 1)
-		const left = state.message
-			? cellsOf(state.message, { fg: 'ink', bg: 'glass', keep: true })
-			: path
-				? (layout(path, 400, view)[0] ?? [])
-				: []
+		const left = path ? (layout(path, 400, view)[0] ?? []) : []
 		const shownLeft = left.length > room ? [...left.slice(0, Math.max(0, room - 1)), { ...glass, ch: '…' }] : left
 		const gap = Array.from({ length: Math.max(1, width - shownLeft.length - right.length) }, () => ({ ...glass }))
 		return [...shownLeft, ...gap, ...right].slice(0, width)
@@ -389,7 +455,9 @@ export function createScreen({ agent, size, requestRender, leave, depth = 'truec
 			top = Math.min(2, built.head.lines.length) + 1
 			built.rects.push({ name: 'head', x: 0, y: 0, width, height: top })
 		}
-		const middle = height - top - 2
+		const strips = [...notice(width), ...bulkStrip(width)]
+		const middle = height - top - 2 - strips.length
+		put(grid, strips, 0, height - 2 - strips.length, width, strips.length)
 		const { navWidth, mainWidth, sideWidth } = plan(width, middle)
 		if (navWidth) framed('nav', nav, 0, top, navWidth - 1, middle, grid, built)
 		if (mainWidth) framed('main', main, navWidth, top, mainWidth - (sideWidth ? 1 : 0), middle, grid, built)
@@ -413,7 +481,7 @@ export function createScreen({ agent, size, requestRender, leave, depth = 'truec
 		pickFocus('bar', built.bar.targets)
 		put(grid, [line], 0, height - 2, width, 1)
 		built.rects.push({ name: 'bar', x: 0, y: height - 2, width, height: 1 })
-		if (fbar) put(grid, layout(fbar, width, { ...view, focusable: isFkey }), 0, height - 1, width, 1)
+		if (fbar) put(grid, layout(fbar, width, view), 0, height - 1, width, 1)
 		if (state.overlay) built.overlayBox = putOverlay(grid, width, middle + top)
 		for (const name of regionOrder) if (state.focus[name]) state.focusKeys[name] = keyOf(state.focus[name])
 		if (!built[state.region]?.targets.length && !state.overlay) {
@@ -503,12 +571,16 @@ export function createScreen({ agent, size, requestRender, leave, depth = 'truec
 			if (at ?? open) state.focusKeys.main = `key:${at ?? open}`
 			state.region = state.regions.drawer ? 'side' : 'main'
 			const toast = state.regions.toast
-			state.message = (reply.status >= 400 && alertText(state.doc)) || (toast ? textOf(toast).trim() : '')
+			state.message =
+				state.flash || (reply.status >= 400 && alertText(state.doc)) || (toast ? textOf(toast).trim() : '')
+			state.flash = ''
+			if (!samePage) clearPicks()
 		} else if (state.overlay?.kind === 'dialog') {
 			const again = find(state.doc, attr('data-act-dialog', state.overlay.name))
 			state.overlay = again ? { ...state.overlay, node: again, focus: null } : null
 			if (!again) state.message = 'This changed. Nothing was done.'
 		}
+		for (const pick of state.picks) if (!find(state.doc, attr('data-pick', pick))) state.picks.delete(pick)
 		if (state.regions.html?.attrs['data-effects'] === 'off') state.dim = 1
 		listen()
 		changed()
@@ -539,7 +611,18 @@ export function createScreen({ agent, size, requestRender, leave, depth = 'truec
 		return /^[a-z][a-z0-9+.-]*:/i.test(href) && !href.startsWith(agent.origin)
 	}
 
+	function jumpTo(id) {
+		const place = find(state.doc, attr('id', id))
+		const targets = state.built?.regions[state.region]?.targets ?? []
+		const target = place && targets.find((each) => closest(each.node, (node) => node === place))
+		if (!target) return say('This part is not on the screen.')
+		setFocus(target.node)
+		state.scroll[state.region] = target.top
+		state.freeScroll = true
+	}
+
 	function open(href) {
+		if (href?.startsWith('#') && href.length > 1) return jumpTo(href.slice(1))
 		if (!href || href.startsWith('#')) return
 		if (external(href)) return say(`Outside link: ${href}`)
 		const url = new URL(href, new URL(state.path, agent.origin))
@@ -554,7 +637,42 @@ export function createScreen({ agent, size, requestRender, leave, depth = 'truec
 		say('This is the first view. Q leaves the Checkmate TUI.')
 	}
 
-	async function submit(form, submitter) {
+	function csrfNow() {
+		const field = find(state.doc, attr('name', 'csrf'))
+		return field?.attrs.value ?? find(state.doc, attr('data-csrf'))?.attrs['data-csrf'] ?? ''
+	}
+
+	async function send(path, fields) {
+		const reply = await agent.post(path, fields)
+		if (reply.status !== 403) return reply
+		const page = await agent.get(state.path)
+		const token = find(parseHtml(page.text), attr('name', 'csrf'))?.attrs.value
+		if (!token) return reply
+		return agent.post(
+			path,
+			fields.map(([name, value]) => (name === 'csrf' ? [name, token] : [name, value]))
+		)
+	}
+
+	async function act(path, fields, done) {
+		if (state.busy) return
+		state.busy = true
+		state.loads++
+		try {
+			const reply = await send(path, fields)
+			if (state.closed) return
+			if (reply.status >= 400)
+				return say(alertText(parseHtml(reply.text)) || 'Checkmate refused the action. Nothing is recorded.')
+			done?.()
+			show(reply, { fresh: true })
+		} catch {
+			say('Checkmate did not answer. Check the record before you try again.')
+		} finally {
+			state.busy = false
+		}
+	}
+
+	function submit(form, submitter) {
 		const { fields, missing } = formFields(form, submitter, view)
 		if (missing.length) {
 			setFocus(missing[0])
@@ -562,38 +680,17 @@ export function createScreen({ agent, size, requestRender, leave, depth = 'truec
 		}
 		const action = submitter?.attrs.formaction ?? state.overlay?.action ?? form.attrs.action ?? state.path
 		const url = new URL(action, new URL(state.path, agent.origin))
-		const post = (form.attrs.method ?? 'get').toLowerCase() === 'post'
-		if (!post) {
-			for (const [name, value] of fields) url.searchParams.set(name, value)
-			return load(url.pathname + url.search)
-		}
-		if (state.busy) return
-		state.busy = true
-		state.loads++
-		try {
-			let reply = await agent.post(url.pathname + url.search, fields)
-			if (reply.status === 403) {
-				const page = await agent.get(state.path)
-				const token = find(parseHtml(page.text), attr('name', 'csrf'))?.attrs.value
-				if (token)
-					reply = await agent.post(
-						url.pathname + url.search,
-						fields.map(([name, value]) => (name === 'csrf' ? [name, token] : [name, value]))
-					)
-			}
-			if (state.closed) return
-			if (reply.status < 400) {
+		if ((form.attrs.method ?? 'get').toLowerCase() === 'post')
+			return act(url.pathname + url.search, fields, () => {
 				for (const node of findAll(form, isTextField)) state.drafts.delete(keyOf(node))
-				show(reply, { fresh: true })
-			} else {
-				const refusal = alertText(parseHtml(reply.text)) || 'Checkmate refused the action. Nothing is recorded.'
-				say(refusal)
-			}
-		} catch {
-			say('Checkmate did not answer. Check the record before you try again.')
-		} finally {
-			state.busy = false
+			})
+		const plain = form.attrs['data-list-form'] === undefined
+		for (const node of findAll(form, attr('name'))) {
+			const [, value] = fields.find(([name]) => name === node.attrs.name) ?? []
+			if (value !== undefined && (plain || (value !== '' && value !== (node.attrs['data-default'] ?? ''))))
+				url.searchParams.set(node.attrs.name, value)
 		}
+		return load(url.pathname + url.search)
 	}
 
 	function setFocus(node) {
@@ -655,27 +752,119 @@ export function createScreen({ agent, size, requestRender, leave, depth = 'truec
 		changed()
 	}
 
+	function ask({ title, text = '', yes = 'Confirm', field, match }) {
+		return new Promise((resolve) => {
+			const back = state.overlay?.kind === 'dialog' ? state.overlay : null
+			state.overlay = { kind: 'confirm', title, text, yes, field, match, value: '', resolve, back }
+			state.typing = false
+			changed()
+		})
+	}
+
 	function press(button) {
-		if (button.attrs['data-keys-open'] !== undefined) {
-			state.overlay = { kind: 'keys' }
+		const has = (name) => button.attrs[name] !== undefined
+		if (has('data-keys-open')) {
+			state.overlay = { kind: 'keys', at: 0 }
 			return changed()
 		}
-		if (button.attrs['data-find-open'] !== undefined) return openFind()
-		if (button.attrs['data-act'] !== undefined) return openDialog(button)
-		if (['data-act-cancel', 'data-keys-close', 'data-confirm-no'].some((name) => button.attrs[name] !== undefined))
-			return closeOverlay()
+		if (has('data-find-open')) return openFind()
+		if (has('data-ask-follow')) return openFind('ask')
+		if (has('data-act')) return openDialog(button)
+		if (['data-act-cancel', 'data-keys-close', 'data-confirm-no'].some(has)) return closeOverlay()
+		if (has('data-copy')) return copyDefects(defectsAddress(planOf(), [button.attrs['data-copy']]), '1 defect')
+		if (has('data-record-action')) return recordAct(button)
 		const form = formOf(button)
 		if (!form) return say('This control needs the review UI in a browser.')
 		if ((button.attrs.type ?? 'submit') !== 'submit') return say('This control needs the review UI in a browser.')
-		if (button.attrs['data-ask-title'] === undefined) return submit(form, button)
-		state.overlay = {
-			kind: 'confirm',
+		if (!has('data-ask-title')) return submit(form, button)
+		ask({
 			title: button.attrs['data-ask-title'],
 			text: button.attrs['data-ask-text'] ?? '',
 			yes: button.attrs['data-ask-yes'] ?? 'Yes',
-			run: () => submit(form, button),
+		}).then((answer) => (answer ? submit(form, button) : say('Nothing is recorded.')))
+	}
+
+	function planOf() {
+		return (
+			find(state.doc, attr('data-review'))?.attrs['data-plan'] ??
+			find(state.doc, attr('data-bulk'))?.attrs['data-plan']
+		)
+	}
+
+	async function copyDefects(address, count) {
+		try {
+			const reply = await agent.get(address)
+			if (reply.status >= 400) return say('Checkmate could not make the text. Nothing is copied.')
+			copy(reply.text)
+			viewer.openText(`Copied ${count}`, reply.text)
+			state.overlay = { kind: 'viewer' }
+			changed()
+		} catch {
+			say('Checkmate did not answer. Nothing is copied.')
 		}
-		changed()
+	}
+
+	async function record(path, input) {
+		const actor = find(state.doc, attr('data-actor'))
+		const fields = [
+			['csrf', csrfNow()],
+			['input', JSON.stringify(input)],
+			...(actor && view.value(actor).trim() ? [['actor', view.value(actor).trim()]] : []),
+		]
+		try {
+			const reply = await send(path, fields)
+			const body = JSON.parse(reply.text || '{}')
+			if (reply.status < 400) return { reply: body }
+			const holds = (body.holds ?? []).map((hold) => hold.label).join(', ')
+			return {
+				error: `${body.error ?? 'Checkmate refused the change. Nothing is recorded.'}${holds ? ` What holds it: ${holds}.` : ''}`,
+			}
+		} catch {
+			return { error: 'Checkmate did not answer. Check the record before you try again.' }
+		}
+	}
+
+	function recordAddress(key) {
+		if (key.kind === 'plan') return `/plans/${key.id}`
+		return `/settings/targets/${key.kind === 'target' ? key.id : key.targetId}`
+	}
+
+	async function archive(key, name, archived, after) {
+		const { error } = await record('/records/archive', { ...key, archived })
+		if (error) return say(error)
+		state.undo = archived ? { key, name } : null
+		state.flash = archived ? `Archived ${name}. U undoes the archive.` : `Restored ${name}.`
+		load(archived ? after : recordAddress(key), { push: false })
+	}
+
+	async function recordAct(button) {
+		const action = button.attrs['data-record-action']
+		const id = button.attrs['data-record-id']
+		const targetId = button.attrs['data-record-target']
+		const key = { kind: button.attrs['data-record-kind'], id, ...(targetId ? { targetId } : {}) }
+		const name = targetId ? `${targetId}/${id}` : id
+		const after = button.attrs['data-record-after']
+		if (action !== 'delete') return archive(key, name, action === 'archive', after)
+		const preview = await record('/records/delete', key)
+		if (preview.error) return say(preview.error)
+		const answer = await ask({
+			title: `Delete ${name}?`,
+			text: `Checkmate removes these records and their files for good. This cannot be undone. To keep them, archive instead.\n\n${deleteSummary(preview.reply.data ?? {})}`,
+			field: `Type ${id} to delete it`,
+			match: id,
+			yes: 'Delete',
+		})
+		if (!answer) return say('Nothing is deleted.')
+		const { error } = await record('/records/delete', { ...key, confirm: id })
+		if (error) return say(error)
+		state.flash = `Deleted ${name}.`
+		load(after, { push: false })
+	}
+
+	function undo() {
+		const { key, name } = state.undo
+		state.undo = null
+		return archive(key, name, false)
 	}
 
 	function reveal(link) {
@@ -696,6 +885,8 @@ export function createScreen({ agent, size, requestRender, leave, depth = 'truec
 			if (node.attrs['data-href']) return open(node.attrs['data-href'])
 			const opener = find(node, attr('data-view'))
 			if (opener) return openViewer(opener)
+			const fold = find(node, (each) => each.tag === 'summary')
+			if (fold) return activate(fold)
 			const first = options(node)[0]
 			return first ? activate(first) : undefined
 		}
@@ -710,11 +901,7 @@ export function createScreen({ agent, size, requestRender, leave, depth = 'truec
 			return changed()
 		}
 		if (isTextField(node)) return setFocus(node)
-		if (node.tag === 'select') {
-			const count = node.children.filter((child) => child.tag === 'option').length
-			state.selects.set(keyOf(node), (view.selected(node) + 1) % Math.max(1, count))
-			return changed()
-		}
+		if (node.tag === 'select') return openPick(node)
 		if (node.attrs.type === 'radio') state.choices.set(groupKey(node), node.attrs.value ?? 'on')
 		else if (node.attrs.type === 'checkbox') state.checks.set(keyOf(node), !view.checked(node))
 		else if (node.attrs.type === 'submit') return formOf(node) ? submit(formOf(node), node) : undefined
@@ -726,6 +913,10 @@ export function createScreen({ agent, size, requestRender, leave, depth = 'truec
 	}
 
 	function choose(number) {
+		if (state.picks.size && !state.overlay) {
+			const entry = bulkActions(state.picks)[number - 1]
+			return entry ? bulk(entry.action) : say(`No option ${number} for the selection.`)
+		}
 		const focus = focusNode()
 		const row = focus && rowOf(focus)
 		const dialog = state.overlay?.kind === 'dialog' ? state.overlay.node : null
@@ -801,6 +992,72 @@ export function createScreen({ agent, size, requestRender, leave, depth = 'truec
 		changed()
 	}
 
+	function clearPicks() {
+		state.picks.clear()
+		state.anchor = null
+		state.rangeBase = null
+	}
+
+	function togglePick() {
+		const row = focusNode()
+		const pick = row && isRow(row) ? row.attrs['data-pick'] : null
+		if (!pick) return say('This record cannot be selected.')
+		if (!state.picks.delete(pick)) state.picks.add(pick)
+		state.anchor = null
+		state.rangeBase = null
+		changed()
+	}
+
+	function extendPicks(step) {
+		const rows = targetsNow()
+			.map((target) => target.node)
+			.filter(isRow)
+		const at = rows.indexOf(focusNode())
+		const next = rows[at + step]
+		if (at < 0 || !next || state.overlay) return
+		if (!state.anchor) {
+			state.anchor = keyOf(rows[at])
+			state.rangeBase = new Set(state.picks)
+		}
+		const from = rows.findIndex((row) => keyOf(row) === state.anchor)
+		const to = rows.indexOf(next)
+		state.picks = new Set(state.rangeBase)
+		for (const row of rows.slice(Math.min(from, to), Math.max(from, to) + 1))
+			if (row.attrs['data-pick']) state.picks.add(row.attrs['data-pick'])
+		setFocus(next)
+	}
+
+	async function bulk(action) {
+		if (action === 'clear') {
+			clearPicks()
+			return say('The selection is cleared.')
+		}
+		if (action === 'copy') {
+			const { address, count } = bulkCopy(state.picks, planOf())
+			return copyDefects(address, count)
+		}
+		const request = bulkRequest(action, state.picks, planOf())
+		const answer = await ask({ ...request.ask })
+		if (!answer) return say('Nothing is recorded. The selection stays.')
+		const fields = [['csrf', csrfNow()], ['return', state.path], ...request.fields]
+		if (request.reason) fields.push(['reason', answer.value])
+		act(request.path, fields, clearPicks)
+	}
+
+	function jumpSection(step) {
+		const targets = targetsNow()
+		const lines = state.built?.regions[state.region]?.lines ?? []
+		const heads = lines.flatMap((cells, at) => (cells.some((cell) => cell.head) ? [at] : []))
+		const starts = heads
+			.map((head) => targets.find((target) => target.top > head))
+			.filter((target, at, all) => target && all.indexOf(target) === at)
+		const now = targets.find((target) => target.node === focusNode())
+		if (!starts.length || !now) return say('This list has no sections.')
+		const next =
+			step > 0 ? starts.find((target) => target.top > now.top) : starts.findLast((target) => target.top < now.top)
+		if (next) setFocus(next.node)
+	}
+
 	function stepItem(step) {
 		const rows = (state.built?.regions.main?.targets ?? []).filter((target) => isRow(target.node))
 		const at = rows.findIndex((target) => target.node === state.focus.main)
@@ -809,9 +1066,87 @@ export function createScreen({ agent, size, requestRender, leave, depth = 'truec
 		open(next.node.attrs['data-href'])
 	}
 
-	function openFind() {
-		state.overlay = { kind: 'find', query: '', results: [], at: 0, note: '' }
+	function openFind(mode = 'find') {
+		state.overlay = { kind: 'find', mode, query: '', results: [], at: 0, note: '' }
 		changed()
+	}
+
+	function findEntries(overlay) {
+		const query = overlay.query.trim()
+		const ask = query ? [{ kind: 'ask', id: '', title: `Ask Checkmate: ${query}`, ask: true }] : []
+		return [...(overlay.mode === 'ask' ? [] : overlay.results), ...ask]
+	}
+
+	async function askNow(overlay) {
+		const query = overlay.query.trim()
+		if (!query || overlay.asking) return
+		overlay.asking = true
+		overlay.note = 'Sending…'
+		changed()
+		const fields = [
+			['csrf', csrfNow()],
+			['text', query],
+			['chat', '1'],
+			['harness', find(state.doc, attr('data-find'))?.attrs['data-harness'] ?? ''],
+			['screen', find(state.doc, attr('data-chat-back'))?.attrs['data-chat-back'] ?? state.path],
+		]
+		try {
+			const reply = await send('/requests', fields)
+			if (state.overlay !== overlay) return
+			if (reply.status < 400 && /^\/(chats|plans)\/[^/]+$/.test(reply.path.split('?')[0])) {
+				state.history.push(state.path)
+				return show(reply, { fresh: true })
+			}
+			overlay.note = alertText(parseHtml(reply.text)) || 'Checkmate could not send the message.'
+		} catch {
+			overlay.note = 'Checkmate did not answer.'
+		}
+		overlay.asking = false
+		changed()
+	}
+
+	function openPick(select) {
+		const options = select.children.filter((child) => child.tag === 'option')
+		const label = find(formOf(select) ?? state.doc, attr('for', select.attrs.id ?? ' '))
+		state.overlay = {
+			kind: 'pick',
+			select,
+			back: state.overlay,
+			title: label ? textOf(label).trim() : (select.attrs['aria-label'] ?? select.attrs.name ?? 'Choose'),
+			options: options.map((option) => textOf(option).trim() || '—'),
+			at: view.selected(select),
+		}
+		changed()
+	}
+
+	function pickKey(name, text) {
+		const overlay = state.overlay
+		const last = overlay.options.length - 1
+		const to = (at) => {
+			overlay.at = Math.max(0, Math.min(last, at))
+			changed()
+		}
+		if (name === 'up' || name === 'k') return to(overlay.at - 1)
+		if (name === 'down' || name === 'j') return to(overlay.at + 1)
+		if (name === 'home' || name === 'pageUp') return to(0)
+		if (name === 'end' || name === 'pageDown') return to(last)
+		if (name === 'enter' || name === 'space' || name === 'right') {
+			state.selects.set(keyOf(overlay.select), overlay.at)
+			state.overlay = overlay.back
+			changed()
+			const form = formOf(overlay.select)
+			return form?.attrs['data-list-form'] !== undefined ? submit(form, null) : undefined
+		}
+		if (name === 'escape' || name === 'left') {
+			state.overlay = overlay.back
+			return changed()
+		}
+		const letter = text.toLowerCase()
+		const from = overlay.options.findIndex(
+			(option, at) => at > overlay.at && option.toLowerCase().startsWith(letter)
+		)
+		const found = from < 0 ? overlay.options.findIndex((option) => option.toLowerCase().startsWith(letter)) : from
+		if (letter && found >= 0) to(found)
 	}
 
 	async function findNow() {
@@ -824,9 +1159,10 @@ export function createScreen({ agent, size, requestRender, leave, depth = 'truec
 		try {
 			const reply = await agent.get(`/find?q=${encodeURIComponent(query)}`)
 			if (state.overlay !== overlay || overlay.query !== query) return
-			overlay.results = JSON.parse(reply.text).results ?? []
+			const found = JSON.parse(reply.text)
+			overlay.results = found.results ?? []
 			overlay.at = 0
-			overlay.note = ''
+			overlay.note = found.more ? `${found.more} more. Type more words to narrow the list.` : ''
 		} catch {
 			overlay.note = 'Checkmate did not answer.'
 		}
@@ -836,22 +1172,27 @@ export function createScreen({ agent, size, requestRender, leave, depth = 'truec
 	function findKey(name, text) {
 		const overlay = state.overlay
 		if (name === 'escape') return closeOverlay()
+		if (overlay.asking) return
+		const entries = findEntries(overlay)
 		if (name === 'up' || name === 'down') {
 			const step = name === 'down' ? 1 : -1
-			overlay.at = Math.max(0, Math.min(overlay.results.length - 1, overlay.at + step))
+			overlay.at = Math.max(0, Math.min(entries.length - 1, overlay.at + step))
 			return changed()
 		}
 		if (name === 'enter') {
-			const entry = overlay.results[overlay.at]
+			const entry = entries[overlay.at]
 			if (!entry) return
+			if (entry.ask) return askNow(overlay)
 			closeOverlay()
 			return open(entry.href)
 		}
 		if (name === 'backspace') overlay.query = [...overlay.query].slice(0, -1).join('')
 		else if (text) overlay.query += text
 		else return
+		overlay.at = 0
+		overlay.note = ''
 		changed()
-		findNow()
+		if (overlay.mode !== 'ask') findNow()
 	}
 
 	function edit(node, name, text) {
@@ -896,6 +1237,26 @@ export function createScreen({ agent, size, requestRender, leave, depth = 'truec
 		return store([...chars.slice(0, at), ...added, ...chars.slice(at)], at + added.length)
 	}
 
+	function confirmKey(name, text) {
+		const overlay = state.overlay
+		const typing = overlay.field !== undefined
+		const done = (answer) => {
+			state.overlay = overlay.back
+			changed()
+			overlay.resolve(answer)
+		}
+		if (name === 'escape' || (!typing && (name === 'left' || name === 'n'))) return done(null)
+		if (name === 'enter' || (!typing && (name === 'y' || name === '1'))) {
+			const value = overlay.value.trim()
+			if (typing && (!value || (overlay.match && value !== overlay.match))) return undefined
+			return done({ value })
+		}
+		if (!typing) return undefined
+		if (name === 'backspace') overlay.value = [...overlay.value].slice(0, -1).join('')
+		else if (text) overlay.value += text.replace(/[\r\n]+/g, ' ')
+		changed()
+	}
+
 	function fkey(number) {
 		const key = state.regions.fbar && find(state.regions.fbar, attr('data-fkey', String(number)))
 		if (!key) return
@@ -911,15 +1272,13 @@ export function createScreen({ agent, size, requestRender, leave, depth = 'truec
 		if (hadMessage) state.message = ''
 		if (overlay?.kind === 'viewer') return name === '?' ? fkey(1) : viewerKey(name)
 		if (overlay?.kind === 'find') return findKey(name, text)
-		if (overlay?.kind === 'keys') return closeOverlay()
-		if (overlay?.kind === 'confirm') {
-			if (name === 'enter' || name === 'y') {
-				closeOverlay()
-				return overlay.run()
-			}
-			closeOverlay()
-			return say('Nothing is recorded.')
+		if (overlay?.kind === 'pick') return pickKey(name, text)
+		if (overlay?.kind === 'keys') {
+			if (name !== 'up' && name !== 'down') return closeOverlay()
+			overlay.at = Math.max(0, overlay.at + (name === 'down' ? 3 : -3))
+			return changed()
 		}
+		if (overlay?.kind === 'confirm') return confirmKey(name, text)
 		const focus = focusNode()
 		if (
 			focus &&
@@ -935,7 +1294,8 @@ export function createScreen({ agent, size, requestRender, leave, depth = 'truec
 		if (name === 'up' || name === 'k') return move(-1)
 		if (name === 'down' || name === 'j') return move(1)
 		if (name === 'enter' || name === 'right') return activate(focus)
-		if (name === 'space') return focus && !isRow(focus) ? activate(focus) : undefined
+		if (name === 'space') return focus && !isRow(focus) ? activate(focus) : togglePick()
+		if (name === 'shift+up' || name === 'shift+down') return extendPicks(name === 'shift+down' ? 1 : -1)
 		if (/^[1-9]$/.test(name)) return choose(Number(name))
 		if (name === 'ctrl+s' && focus && formOf(focus)) return submit(formOf(focus), null)
 		if (overlay?.kind === 'dialog') {
@@ -944,6 +1304,9 @@ export function createScreen({ agent, size, requestRender, leave, depth = 'truec
 			if (name === 'shift+tab') return move(-1)
 			return hadMessage ? changed() : undefined
 		}
+		if (name === 'escape' && state.picks.size) return bulk('clear')
+		if (name === 'u' && state.undo) return undo()
+		if (name === '[' || name === ']') return jumpSection(name === ']' ? 1 : -1)
 		const keyed = /^[a-z]$/i.test(name) ? letterKey(name) : null
 		if (keyed) return activate(keyed)
 		if (name === 'left' && state.region === 'main' && state.built?.regions.nav?.targets.length) {
@@ -991,13 +1354,14 @@ export function createScreen({ agent, size, requestRender, leave, depth = 'truec
 		if (overlay.kind === 'viewer') return undefined
 		if (!within || overlay.kind === 'keys') return key('escape')
 		if (overlay.kind === 'confirm' && cell.click) return key(cell.click === 'yes' ? 'enter' : 'escape')
-		if (overlay.kind === 'find' && typeof cell.click === 'number') {
+		if (typeof cell.click === 'number') {
 			overlay.at = cell.click
 			return key('enter')
 		}
-		if (overlay.kind !== 'dialog' || !cell.target) return
-		setFocus(cell.target)
-		if (!isTextField(cell.target)) activate(cell.target)
+		const node = cell.hit ?? cell.target
+		if (overlay.kind !== 'dialog' || !node) return undefined
+		if (cell.target) setFocus(cell.target)
+		if (!isTextField(node)) activate(node)
 	}
 
 	function mouse({ type, x, y, delta = 0 }) {
@@ -1013,15 +1377,15 @@ export function createScreen({ agent, size, requestRender, leave, depth = 'truec
 		if (type !== 'press') return
 		state.message = ''
 		if (state.overlay) return overlayPress(cell, inside(built.overlayBox, x, y))
-		if (cell.target && isFkey(cell.target)) return fkey(Number(cell.target.attrs['data-fkey']))
+		const node = cell.hit ?? cell.target
+		if (typeof cell.click === 'string') return bulk(cell.click)
+		if (node && isFkey(node)) return fkey(Number(node.attrs['data-fkey']))
 		if (!rect) return changed()
 		state.region = rect.name
-		if (!cell.target) {
-			state.typing = false
-			return changed()
-		}
-		setFocus(cell.target)
-		if (!isTextField(cell.target)) activate(cell.target)
+		state.typing = false
+		if (!node) return changed()
+		if (cell.target) setFocus(cell.target)
+		if (!isTextField(node)) activate(node)
 	}
 
 	function flicker() {

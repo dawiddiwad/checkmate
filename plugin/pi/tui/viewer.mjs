@@ -144,6 +144,13 @@ export function createViewer({ agent, ffmpeg, pictures, changed }) {
 		changed()
 	}
 
+	function openText(name, text) {
+		close()
+		const all = text.replace(/\r\n?/g, '\n').split('\n')
+		shown = { links: [], kind: 'text', name, label: 'Text', wrapped: true, scroll: 0, text: all, total: all.length }
+		changed()
+	}
+
 	function imageNow() {
 		if (shown.kind !== 'image') return shown.image ?? null
 		const picture = pictures.get(shown.src)
@@ -222,10 +229,12 @@ export function createViewer({ agent, ffmpeg, pictures, changed }) {
 			text: '[W] WRAP  [PGUP PGDN] SCROLL',
 			html: '[W] WRAP  [PGUP PGDN] SCROLL',
 		}[shown.kind]
-		return [shown.scale ? '[N P] FILES' : '[↑↓] FILES', own, '[D] ADDRESS', '[ESC] BACK'].filter(Boolean).join('  ')
+		const files = shown.links.length ? [shown.scale ? '[N P] FILES' : '[↑↓] FILES', own, '[D] ADDRESS'] : [own]
+		return [...files, '[ESC] BACK'].filter(Boolean).join('  ')
 	}
 
 	function step(by) {
+		if (!shown.links.length) return {}
 		const next = shown.links[shown.links.indexOf(shown.link) + by]
 		if (!next) return { say: by > 0 ? 'This is the last evidence.' : 'This is the first evidence.' }
 		open(next, shown.links)
@@ -306,7 +315,7 @@ export function createViewer({ agent, ffmpeg, pictures, changed }) {
 		if (name === 'escape' || name === 'q') return { close: true }
 		if (name === 'n') return step(1)
 		if (name === 'p') return step(-1)
-		if (name === 'd') return { say: `${agent.origin}${shown.src}` }
+		if (name === 'd') return shown.src ? { say: `${agent.origin}${shown.src}` } : {}
 		const zoomed = shown.kind === 'image' && shown.scale
 		if (zoomed && ['left', 'right', 'up', 'down'].includes(name)) {
 			const by = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] }[name]
@@ -330,5 +339,15 @@ export function createViewer({ agent, ffmpeg, pictures, changed }) {
 		return {}
 	}
 
-	return { open, close, lines, hints, key, scroll, title: () => shown?.name ?? '', isOpen: () => Boolean(shown) }
+	return {
+		open,
+		openText,
+		close,
+		lines,
+		hints,
+		key,
+		scroll,
+		title: () => shown?.name ?? '',
+		isOpen: () => Boolean(shown),
+	}
 }

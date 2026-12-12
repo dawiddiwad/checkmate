@@ -96,6 +96,8 @@ function inkOf(node, style, ink, page) {
 		keep: style.keep ?? ink.keep,
 		glue: style.atom || ink.glue,
 		target: page.focusable(node) ? node : ink.target,
+		hit: page.hit(node) ? node : ink.hit,
+		head: style.head ?? ink.head,
 		under: style.underline ?? ink.under,
 	}
 }
@@ -104,6 +106,7 @@ function visible(node, style, page) {
 	if (style.display === 'none' || page.suppressed(node)) return false
 	if (style.hidden && !page.revealed(node)) return false
 	if (style.focusOnly && !page.within(node)) return false
+	if (style.picks && !page.picking()) return false
 	return true
 }
 
@@ -124,7 +127,7 @@ function control(node, ink, page, width) {
 }
 
 function field(value, placeholder, size, ink, node, page) {
-	const fieldInk = { fg: 'ink', bg: 'panel', keep: true, target: node, field: true, glue: true }
+	const fieldInk = { fg: 'ink', bg: 'panel', keep: true, target: node, hit: node, field: true, glue: true }
 	const caret = page.caret(node)
 	const from = caret === null ? 0 : Math.max(0, caret - size + 1)
 	const text = value ? [...value].slice(from, from + size).join('') : ''
@@ -135,7 +138,7 @@ function field(value, placeholder, size, ink, node, page) {
 }
 
 function textarea(node, width, page) {
-	const fieldInk = { fg: 'ink', bg: 'panel', keep: true, target: node, field: true }
+	const fieldInk = { fg: 'ink', bg: 'panel', keep: true, target: node, hit: node, field: true }
 	const value = page.value(node)
 	const caret = page.caret(node)
 	const cells = []
@@ -199,10 +202,17 @@ function collapse(cells) {
 	return kept
 }
 
+const inlines = new WeakMap()
+
 function isInline(node) {
 	if (node.text !== undefined) return true
+	if (inlines.has(node)) return inlines.get(node)
 	const display = styleOf(node).display
-	return ['inline', 'control', 'break', 'image', 'none'].includes(display)
+	const inline =
+		display === 'none' ||
+		(['inline', 'control', 'break', 'image'].includes(display) && node.children.every(isInline))
+	inlines.set(node, inline)
+	return inline
 }
 
 function flow(children, width, ink, page) {
@@ -454,12 +464,14 @@ export function block(node, width, ink, page, bare = false) {
 	else if (style.display === 'textarea') lines = textarea(node, inner, page)
 	else if (style.display === 'pre') lines = pre(node, inner, own, style)
 	else if (style.display === 'picture')
-		lines = page.picture(node, inner).map((cells) => cells.map((cell) => ({ ...cell, target: own.target })))
+		lines = page
+			.picture(node, inner)
+			.map((cells) => cells.map((cell) => ({ ...cell, target: own.target, hit: own.hit })))
 	else if (style.display === 'rule') lines = [cellsOf('─'.repeat(inner), { ...own, fg: 'faint' })]
 	else if (style.display === 'frame') {
 		const body = flow(node.children, Math.max(1, inner - 4), own, page).map((each) => [...space(own, 1), ...each])
 		lines = frameBox(body, inner, titleOf(node, own, page), style.frame, own)
-	} else if (style.display === 'block' || bare) {
+	} else if (style.display === 'block' || style.display === 'inline' || bare) {
 		const cells = style.before ? cellsOf(style.before, { ...own, glue: true }) : []
 		const after = style.after ? cellsOf(style.after, { ...own, glue: true }) : []
 		const mixed = node.children.every(isInline)
@@ -483,11 +495,11 @@ export function block(node, width, ink, page, bare = false) {
 }
 
 export function layout(node, width, page) {
-	const ink = { fg: 'ink', bg: 'glass', keep: false, glue: false, target: null }
+	const ink = { fg: 'ink', bg: 'glass', keep: false, glue: false, target: null, hit: null }
 	return block(node, width, ink, page).map((each) => each.slice(0, width))
 }
 
 export function layoutChildren(nodes, width, page) {
-	const ink = { fg: 'ink', bg: 'glass', keep: false, glue: false, target: null }
+	const ink = { fg: 'ink', bg: 'glass', keep: false, glue: false, target: null, hit: null }
 	return flow(nodes, width, ink, page).map((each) => each.slice(0, width))
 }

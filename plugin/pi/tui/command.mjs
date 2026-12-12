@@ -43,6 +43,7 @@ export function showTui(ctx, url) {
 				},
 				depth: colourDepth(process.env),
 				ffmpeg: findFfmpeg(process.env),
+				copy: (text) => tui.terminal.write(`\x1b]52;c;${Buffer.from(text).toString('base64')}\x07`),
 			})
 			const guard = (run) => {
 				try {

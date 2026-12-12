@@ -108,9 +108,9 @@ const classes = {
 	'e84-card__title': none,
 	'e84-frame__head': { display: 'row', fg: 'muted' },
 	'e84-frame__foot': { display: 'block', fg: 'muted', above: 1, single: true },
-	'e84-section': { display: 'block', before: '├── ', fg: 'muted', above: 1, fillRule: true },
+	'e84-section': { display: 'block', before: '├── ', fg: 'muted', above: 1, fillRule: true, head: true },
 	'e84-section--sub': { before: '│ · ' },
-	'e84-group': { display: 'block', before: '├── ', fg: 'muted', fillRule: true },
+	'e84-group': { display: 'block', before: '├── ', fg: 'muted', fillRule: true, head: true },
 	'e84-subgroup': { display: 'block', before: '┌─ ', fg: 'muted' },
 	'e84-heading': { display: 'row' },
 
@@ -214,7 +214,7 @@ const classes = {
 	'e84-ref__link': { underline: true },
 	'e84-statline': block,
 
-	'e84-rail__section': { display: 'block', fg: 'muted', above: 1 },
+	'e84-rail__section': { display: 'block', fg: 'muted', above: 1, head: true },
 	'e84-rail__item': { display: 'row' },
 	'e84-rail__id': { w: 'fit', fg: 'muted', tree: true },
 	'e84-rail__text': { single: true },
@@ -257,8 +257,11 @@ const classes = {
 	'e84-chatitem__unread': hot,
 	'e84-attach__item': { before: '[+] ' },
 	'e84-tcard__line': keep,
+	'e84-instance': { display: 'block', above: 1 },
 	'e84-instance__url': keep,
-	'e84-instance__note': keep,
+	'e84-instance__act': block,
+	'e84-instance__note': { display: 'block', keep: true, fg: 'muted' },
+	'e84-instance__resources': { display: 'block', keep: true },
 	'e84-perm__why': { display: 'block', keep: true, fg: 'muted', indent: 4 },
 	'e84-run-check__text': { keep: true },
 	'e84-run-check__reason': { display: 'block', keep: true, bg: 'panel', indent: 2 },
@@ -309,7 +312,7 @@ export function styleOf(node) {
 	const parent = node.parent
 	if (parent?.tag) {
 		const words = Boolean(closest(parent, (each) => hasClass(each, 'e84-list--words')))
-		if (hasClass(node, 'e84-row__check')) style.display = 'none'
+		if (hasClass(node, 'e84-row__check')) Object.assign(style, { display: 'block', w: 3, picks: true })
 		if (hasClass(node, 'e84-row__mark') && words) style.w = 16
 		if (hasClass(node, 'e84-mark__word') && hasClass(parent.parent ?? {}, 'e84-row__mark') && !words)
 			style.display = 'none'
@@ -317,7 +320,9 @@ export function styleOf(node) {
 			const at = parent.children.filter((each) => each.tag).indexOf(node)
 			Object.assign(
 				style,
-				[none, { w: words ? 16 : 4 }, { w: 9 }, {}, { w: 'fit', right: true, optional: true }][at]
+				[{ w: 3, picks: true }, { w: words ? 16 : 4 }, { w: 9 }, {}, { w: 'fit', right: true, optional: true }][
+					at
+				]
 			)
 		}
 		if (node.tag === 'b' && hasClass(parent, 'e84-group')) Object.assign(style, { before: ' ── ', fg: 'ink' })

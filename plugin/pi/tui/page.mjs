@@ -20,19 +20,32 @@ export function formOf(node) {
 	return closest(node, tagged('form'))
 }
 
-export function focusable(node) {
+export function isControl(node) {
 	if (!node.tag || node.attrs.disabled !== undefined) return false
-	if (isRow(node)) return true
-	const control =
+	return (
 		(node.tag === 'a' && node.attrs.href !== undefined) ||
 		node.tag === 'button' ||
 		node.tag === 'textarea' ||
 		node.tag === 'select' ||
 		node.tag === 'summary' ||
 		(node.tag === 'input' && node.attrs.type !== 'hidden' && !has('data-pick-box')(node))
-	if (!control) return false
+	)
+}
+
+export function focusable(node) {
+	if (!node.tag || node.attrs.disabled !== undefined) return false
+	if (isRow(node)) return true
+	if (!isControl(node)) return false
 	if (closest(node, (each) => hasClass(each, 'e84-fbar'))) return false
 	return !rowOf(node.parent) || Boolean(closest(node, has('data-extra')))
+}
+
+export function isRowControl(node) {
+	const row = isControl(node) ? rowOf(node.parent) : null
+	if (!row || has('data-option')(node)) return false
+	if (node.tag === 'a' && (node.attrs.href === row.attrs['data-href'] || node.attrs.href === row.attrs.href))
+		return false
+	return !(has('data-view')(node) && has('data-evidence')(row))
 }
 
 const keys = new WeakMap()

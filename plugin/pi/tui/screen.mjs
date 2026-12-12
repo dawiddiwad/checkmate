@@ -4,6 +4,16 @@ import { paint, splitLogo } from './crt.mjs'
 import { pictureCells } from './picture.mjs'
 import { addItem, deleteSummary, moveItem, readRecord, recordChange, removeItem, savedNotes } from './records.mjs'
 import { createPictures, createViewer } from './viewer.mjs'
+import {
+	catalogAddress,
+	effortLevels,
+	effortOf,
+	filterOf,
+	isEffortList,
+	isModelList,
+	modelChoices,
+	modelOf,
+} from './models.mjs'
 import { bulkActions, bulkCopy, bulkRequest, defectsAddress } from './bulk.mjs'
 import {
 	alertText,
@@ -108,6 +118,9 @@ export function createScreen({
 		rangeBase: null,
 		undo: null,
 		before: new Map(),
+		lists: new Map(),
+		catalogs: new Map(),
+		testers: new Map(),
 		made: 0,
 		flash: '',
 	}
@@ -139,7 +152,9 @@ export function createScreen({
 		revealed(node) {
 			if (node === state.overlay?.node) return true
 			if (node.attrs['data-extra'] !== undefined) return state.revealed.has(extraKey(node))
-			return node.attrs['data-instances'] !== undefined
+			if (node.attrs['data-instances'] !== undefined) return true
+			const listed = (each) => each.tag === 'select' && state.lists.has(keyOf(each))
+			return findAll(node, listed).some((select) => closest(select, attr('hidden')) === node)
 		},
 		suppressed: (node) =>
 			node.attrs['data-instances'] !== undefined && node.attrs['data-instances'] !== instancesOf(node),
@@ -567,6 +582,9 @@ export function createScreen({
 							`Checkmate cannot show this file here (${reply.type}). Open ${agent.origin}${reply.path} in a browser.`
 					)
 		state.regions = regionsOf(state.doc)
+		if (fresh && !samePage) state.lists.clear()
+		for (const select of findAll(state.doc, (node) => node.tag === 'select'))
+			if (state.lists.has(keyOf(select))) dress(select, state.lists.get(keyOf(select)))
 		state.before = new Map(findAll(state.doc, attr('data-record')).map((form) => [form, readRecord(form, asSent)]))
 		state.focus = {}
 		state.typing = false
@@ -849,6 +867,10 @@ export function createScreen({
 		if (['data-act-cancel', 'data-keys-close', 'data-confirm-no'].some(has)) return closeOverlay()
 		if (has('data-copy')) return copyDefects(defectsAddress(planOf(), [button.attrs['data-copy']]), '1 defect')
 		if (has('data-record-action')) return recordAct(button)
+		if (has('data-model-refresh') || has('data-tester-model-refresh')) {
+			state.catalogs.clear()
+			return say('Checkmate loads the dolls again when you open a list.')
+		}
 		if (has('data-list-add')) return addTo(closest(button, attr('data-list')), null)
 		if (has('data-item-remove')) return dropItem(closest(button, attr('data-item')))
 		if (has('data-item-move'))
@@ -978,10 +1000,11 @@ export function createScreen({
 		if (node.tag === 'summary') {
 			const fold = node.parent
 			state.folds.set(keyOf(fold), !view.open(fold))
+			if (fold.attrs['data-tester-models'] !== undefined && view.open(fold)) loadTesters(fold)
 			return changed()
 		}
 		if (isTextField(node)) return setFocus(node)
-		if (node.tag === 'select') return openPick(node)
+		if (node.tag === 'select') return pick(node)
 		if (node.attrs.type === 'radio') state.choices.set(groupKey(node), node.attrs.value ?? 'on')
 		else if (node.attrs.type === 'checkbox') state.checks.set(keyOf(node), !view.checked(node))
 		else if (node.attrs.type === 'submit') return formOf(node) ? submit(formOf(node), node) : undefined
@@ -1185,8 +1208,144 @@ export function createScreen({
 		changed()
 	}
 
+	const optionsOf = (select) => select.children.filter((child) => child.tag === 'option')
+	const valueOf = (option) => option.attrs.value ?? textOf(option).trim()
+	const choicesOf = (select) =>
+		optionsOf(select).map((option) => ({ label: textOf(option).trim(), value: valueOf(option) }))
+
+	function chosen(select) {
+		const option = optionsOf(select)[view.selected(select)]
+		return option ? valueOf(option) : ''
+	}
+
+	function dress(select, choices) {
+		select.children = choices.map((choice) => ({
+			tag: 'option',
+			attrs: { value: choice.value },
+			children: [{ text: choice.label }],
+			parent: select,
+		}))
+		delete select.attrs.disabled
+	}
+
+	function setChoices(select, choices, value) {
+		state.lists.set(keyOf(select), choices)
+		dress(select, choices)
+		state.selects.set(
+			keyOf(select),
+			Math.max(
+				0,
+				choices.findIndex((choice) => choice.value === value)
+			)
+		)
+	}
+
+	async function catalogOf(select) {
+		const harness = find(formOf(select) ?? state.doc, attr('data-chat-harness'))
+		const address = catalogAddress(select, harness ? chosen(harness) : '')
+		if (!address) return null
+		if (state.catalogs.has(address)) return state.catalogs.get(address)
+		say('Loading dolls…')
+		const reply = await agent.get(address)
+		const data = JSON.parse(reply.text || '{}')
+		if (reply.status >= 400) throw Error(data.error || 'Could not load dolls. Try again.')
+		state.catalogs.set(address, data)
+		state.message = ''
+		return data
+	}
+
+	function emptyLabel(select, fallback) {
+		return choicesOf(select).find((choice) => choice.value === '')?.label || fallback
+	}
+
+	async function fillModels(select) {
+		const catalog = await catalogOf(select)
+		if (!catalog) return
+		const filter = filterOf(select)
+		const selected = chosen(select)
+		const choices = modelChoices(catalog, {
+			selected,
+			query: filter ? view.value(filter).trim().toLowerCase() : '',
+			defaultLabel: emptyLabel(select, 'Host default'),
+			primaryOnly: select.attrs['data-chat-model'] !== undefined,
+		})
+		setChoices(select, choices, selected)
+	}
+
+	async function fillEffort(effort) {
+		const model = modelOf(effort)
+		const catalog = model && (await catalogOf(model))
+		if (!catalog) return false
+		const panel = closest(model, attr('data-model-catalog'))
+		const testers = closest(model, attr('data-tester-models'))
+		const usual =
+			model.attrs.id === 'tester-model'
+				? panel?.attrs['data-tester-default']
+				: testers && state.testers.get(keyOf(testers))?.model
+		const levels = effortLevels(catalog, chosen(model) || usual || '')
+		if (!levels.length) return false
+		const first = emptyLabel(effort, effort.attrs['data-chat-effort'] !== undefined ? 'Host default' : 'Default')
+		setChoices(
+			effort,
+			[{ label: first, value: '' }, ...levels.map((level) => ({ label: level, value: level }))],
+			chosen(effort)
+		)
+		return true
+	}
+
+	async function loadTesters(details) {
+		const form = formOf(details)
+		const { fields } = formFields(form, null, view)
+		const field = (name) => fields.find((each) => each[0] === name)?.[1]
+		const params = new URLSearchParams({
+			harness: details.attrs['data-harness'],
+			level: field('level') ?? 'normal',
+		})
+		const plan = /^\/plans\/([^/]+)\/test$/.exec(state.overlay?.action ?? form.attrs.action ?? '')
+		if (plan) params.set('plan', decodeURIComponent(plan[1]))
+		else params.set('target', field('target') ?? '')
+		try {
+			const reply = await agent.get(`/settings/harness/tester-count?${params}`)
+			const data = JSON.parse(reply.text || '{}')
+			if (reply.status >= 400) return say(data.error || 'Could not load replicants.')
+			state.testers.set(keyOf(details), data)
+			for (const row of findAll(details, attr('data-tester-model-row'))) {
+				const select = find(row, attr('data-tester-model-select'))
+				if (Number(row.attrs['data-tester-model-row']) <= data.count)
+					setChoices(select, choicesOf(select), chosen(select))
+			}
+			changed()
+		} catch {
+			say('Could not load replicants.')
+		}
+	}
+
+	async function pick(select) {
+		try {
+			if (isModelList(select)) await fillModels(select)
+			if (isEffortList(select) && !(await fillEffort(select))) return say('This doll has no effort levels.')
+		} catch (error) {
+			say(error.message)
+		}
+		openPick(select)
+	}
+
+	async function afterPick(select) {
+		const composer = select.attrs['data-chat-harness'] !== undefined && formOf(select)
+		const lists = composer
+			? findAll(composer, (node) => node.tag === 'select' && (isModelList(node) || isEffortList(node)))
+			: []
+		for (const list of lists) {
+			setChoices(list, [{ label: 'Host default', value: '' }], '')
+			if (isEffortList(list)) state.lists.delete(keyOf(list))
+		}
+		const effort = isModelList(select) && effortOf(select)
+		if (effort) await fillEffort(effort).catch(() => false)
+		changed()
+	}
+
 	function openPick(select) {
-		const options = select.children.filter((child) => child.tag === 'option')
+		const options = optionsOf(select)
 		const label = find(formOf(select) ?? state.doc, attr('for', select.attrs.id ?? ' '))
 		state.overlay = {
 			kind: 'pick',
@@ -1213,7 +1372,7 @@ export function createScreen({
 		if (name === 'enter' || name === 'space' || name === 'right') {
 			state.selects.set(keyOf(overlay.select), overlay.at)
 			state.overlay = overlay.back
-			changed()
+			afterPick(overlay.select)
 			const form = formOf(overlay.select)
 			return form?.attrs['data-list-form'] !== undefined ? submit(form, null) : undefined
 		}

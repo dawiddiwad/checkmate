@@ -120,7 +120,7 @@ pi install npm:@xoxoai/checkmate -l
 /checkmate-tui
 ```
 
-`/checkmate-tui` shows the review UI in the Pi terminal, with the amber screen and the scan lines.
+`/checkmate-tui` shows the review UI in the Pi terminal, with the amber screen and the scan lines. It uses the keyboard and the mouse, and it shows image and video evidence.
 
 ## CLI:
 

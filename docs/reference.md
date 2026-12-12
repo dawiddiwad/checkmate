@@ -117,34 +117,66 @@ Press Enter or Right on an evidence file row to open its preview. Press it again
 
 `/checkmate-tui` shows the review UI in the Pi terminal. It needs the interactive mode of Pi. The command starts the review UI server, or uses the server that runs. The terminal view reads the pages of that server and sends the same forms. Thus a decision in the terminal view writes the same records as a decision in the browser. The terminal view shows a change to a record without a reload.
 
-| Key                        | Action                                                       |
-| -------------------------- | ------------------------------------------------------------ |
-| `↑` `↓`, or `J` `K`        | Move to the next or the previous item.                       |
-| `Enter` or `→`             | Open the item, or do the action.                             |
-| `←` or `Esc`               | Go back, or close the panel.                                 |
-| `Tab` and `Shift+Tab`      | Move between the navigator, the list, and the panel.         |
-| `1` to `9`                 | Choose a numbered answer.                                    |
-| `N` and `P`                | Open the next or the previous record.                        |
-| `PgUp` `PgDn` `Home` `End` | Scroll the list.                                             |
-| `/` or `Ctrl+K`            | Find a record.                                               |
-| `F1` to `F10`              | Do the action of the function key bar.                       |
-| `Ctrl+S`                   | Send the form. `Enter` sends the form from a one-line field. |
-| `Ctrl+J`                   | Start a new line in a text area.                             |
-| `T` and `X`                | Change the theme. Switch the screen effects on and off.      |
-| `R`                        | Read the page again.                                         |
-| `?`                        | Show the keys.                                               |
-| `Q` or `Ctrl+C`            | Go back to Pi. The review UI server continues to run.        |
+Each control of a page has a keyboard path. `↑` and `↓` stop at each row, link, button, and field. On a row, `↓` goes through the controls of that row before the next row.
+
+| Key                        | Action                                                                                     |
+| -------------------------- | ------------------------------------------------------------------------------------------ |
+| `↑` `↓`, or `J` `K`        | Move to the next or the previous item.                                                     |
+| `Enter` or `→`             | Open the item, do the action, or edit the field. On a list field, open its list.           |
+| `←` or `Esc`               | Go back, or close the panel. In a field, stop typing first.                                |
+| `Tab` and `Shift+Tab`      | Move between the navigator, the list, and the panel.                                       |
+| `1` to `9`                 | Choose a numbered answer. With a selection, do the numbered action of the selection bar.   |
+| `Space`                    | Select the record. Set or clear a check box.                                               |
+| `Shift+↑` `Shift+↓`        | Extend the selection.                                                                      |
+| `[` and `]`                | Go to the previous or the next section.                                                    |
+| `N` and `P`                | Open the next or the previous record.                                                      |
+| `PgUp` `PgDn` `Home` `End` | Scroll the list.                                                                           |
+| `/` or `Ctrl+K`            | Find a record. The last entry of the find panel sends the text to Checkmate as a question. |
+| `F1` to `F10`              | Do the action of the function key bar.                                                     |
+| `Ctrl+S`                   | Send or save the form. `Enter` sends the form from a one-line field.                       |
+| `Ctrl+J`                   | Start a new line in a text area.                                                           |
+| `Alt+↑` `Alt+↓`            | In an edit form, move the item up or down in its list.                                     |
+| `Alt+Enter`                | In an edit form, add an item after the item where you are.                                 |
+| `Alt+Delete`               | In an edit form, remove the item where you are.                                            |
+| `U`                        | Undo the archive that the message names.                                                   |
+| `T` and `X`                | Change the theme. Switch the screen effects on and off.                                    |
+| `R`                        | Read the page again.                                                                       |
+| `?`                        | Show the keys.                                                                             |
+| `Q` or `Ctrl+C`            | Go back to Pi. The review UI server continues to run.                                      |
+
+The terminal view uses the mouse. Press a row, a link, a button, a field, a function key, or an action of the selection bar. Turn the wheel to scroll the region below the pointer. While the terminal view has the mouse, hold `Shift` and drag to select text in most terminals.
+
+A copy action shows the text and sends it to the clipboard of the terminal. The terminal must accept the OSC 52 clipboard sequence.
+
+The terminal view saves the edit form of a plan, a target, an instance, and a resource. After a save, the message gives the warnings of the save. A delete asks you to type the name of the record.
+
+A list field for a doll or an effort level reads the list of the host when you open it.
+
+#### Evidence in the terminal view
+
+An evidence row shows a small picture of an image. Press `Enter` on the row to open the file in the full screen.
+
+| Key                 | Action                                                                  |
+| ------------------- | ----------------------------------------------------------------------- |
+| `+` and `-`         | Make the picture larger or smaller. `0` fits the picture to the screen. |
+| `←` `↑` `↓` `→`     | Move a picture that is larger than the screen.                          |
+| `Space`             | Play or stop a video.                                                   |
+| `↑` `↓`, or `N` `P` | Show the previous or the next file.                                     |
+| `W`                 | Wrap long lines of a text file.                                         |
+| `D`                 | Show the address of the file, to open or download it in a browser.      |
+| `Esc`               | Go back to the record.                                                  |
+
+The terminal view draws a picture with two pixels in each character cell. Thus a picture has a low resolution: zoom in to read small text. The terminal view reads a PNG image itself. For a JPEG, a GIF, a WebP image, or a video, it uses `ffmpeg`. If `ffmpeg` is not on the `PATH`, the terminal view gives the address of the file. A video plays at 10 frames each second and has no sound.
 
 The screen effects are scan lines, dark corners, a glow behind lit text, a short flicker, and a colour split in the logo. They need a terminal with 24-bit colour. A terminal with 256 colours gets the nearest colours. The Contrast theme and `FX:Off` apply as in the browser.
 
 The terminal view has these limits:
 
-- It does not edit a plan, a target, or a list of records. Use the browser for those forms.
-- It does not select many records for one action.
-- It shows text evidence only. For an image, a video, or an archive, it gives the address to open in a browser.
-- It does not offer the model list of the host in a model field. Type the model name.
-- The find panel does not send a question to the Checkmate chat.
-- It does not use the mouse.
+- It does not show an archive or a document file. It gives the address to open in a browser.
+- It does not download a file. It gives the address.
+- A field with suggestions shows no suggestions. Type the value.
+- A step of a test stays open in an edit form.
+- It does not reload an edit form when the record changes. Press `R` to read the page again.
 
 ## Add a project tool recipe
 

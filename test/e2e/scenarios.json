@@ -626,5 +626,19 @@
 		"status": "covered",
 		"test": "Answer a blocking question in the Pi terminal view — the answer is lost or the screen stays stale.",
 		"limit": "A controlled screen plays the Pi terminal against the packed review UI server; a real terminal and the key decoding of Pi are not exercised."
+	},
+	{
+		"number": 104,
+		"name": "Edit a plan with the mouse and the keyboard in the Pi terminal view — a control of the page stays out of reach.",
+		"status": "covered",
+		"test": "Edit a plan with the mouse and the keyboard in the Pi terminal view — a control of the page stays out of reach.",
+		"limit": "A controlled screen plays the Pi terminal against the packed review UI server; a real terminal and the key decoding of Pi are not exercised. The test sends the mouse press as a cell position."
+	},
+	{
+		"number": 105,
+		"name": "Select findings and look at evidence in the Pi terminal view — a picture or a bulk action shows only in a browser.",
+		"status": "covered",
+		"test": "Select findings and look at evidence in the Pi terminal view — a picture or a bulk action shows only in a browser.",
+		"limit": "A controlled screen plays the Pi terminal against the packed review UI server; a real terminal and the key decoding of Pi are not exercised. The test covers a PNG picture; a video and ffmpeg are not exercised."
 	}
 ]

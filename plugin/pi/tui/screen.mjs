@@ -46,6 +46,8 @@ const keysHelp = [
 	['Shift+↑ ↓', 'Select the records on the way.'],
 	['[ ]', 'Go to the previous or next section of the list.'],
 	['U', 'Undo the archive that the status line names.'],
+	['Alt+↑ ↓', 'In an edit form, move the item where you are up or down in its list.'],
+	['Alt+Enter', 'In an edit form, add an item after the item where you are. Alt+Delete removes it.'],
 	['Mouse', 'Press a row, a link, or a button. The wheel scrolls.'],
 	['PgUp PgDn', 'Scroll the region. Home and End go to its first and last stop.'],
 	['E', 'Edit the record of the page.'],

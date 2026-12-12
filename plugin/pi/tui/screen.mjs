@@ -3,7 +3,7 @@ import { cellsOf, frameBox, layout, layoutChildren, wrap } from './layout.mjs'
 import { paint, splitLogo } from './crt.mjs'
 import { pictureCells } from './picture.mjs'
 import { addItem, deleteSummary, moveItem, readRecord, recordChange, removeItem, savedNotes } from './records.mjs'
-import { createPictures, createViewer } from './viewer.mjs'
+import { createDecoder, createPictures, createViewer } from './viewer.mjs'
 import {
 	catalogAddress,
 	effortLevels,
@@ -35,6 +35,11 @@ import {
 const regionOrder = ['head', 'nav', 'main', 'side', 'bar']
 const railWidth = 28
 const glass = { ch: ' ', fg: 'ink', bg: 'glass' }
+const pageKeptMs = 10_000
+const pagesKept = 12
+const warmAfterMs = 150
+const slowAfterMs = 200
+
 const keysHelp = [
 	['↑ ↓ J K', 'Move the highlight in the region.'],
 	['→ Enter', 'Open the highlighted row, link, or button. Edit the highlighted field.'],
@@ -124,11 +129,15 @@ export function createScreen({
 		catalogs: new Map(),
 		testers: new Map(),
 		made: 0,
+		pages: new Map(),
+		slow: false,
+		warming: null,
 		flash: '',
 	}
 
-	const pictures = createPictures({ agent, ffmpeg, changed })
-	const viewer = createViewer({ agent, ffmpeg, pictures, changed })
+	const decoder = createDecoder()
+	const pictures = createPictures({ agent, ffmpeg, decoder, changed })
+	const viewer = createViewer({ agent, ffmpeg, pictures, decoder, changed })
 	const groupKey = (node) => `radio:${formOf(node)?.attrs.action ?? ''}|${node.attrs.name ?? ''}`
 	const extraKey = (node) => `extra:${rowOf(node)?.attrs['data-key'] ?? ''}:${node.attrs['data-extra']}`
 	const focusNode = () => (state.overlay?.kind === 'dialog' ? state.overlay.focus : state.focus[state.region]) ?? null
@@ -180,7 +189,10 @@ export function createScreen({
 			const src = (node.attrs.src ?? '').split('#')[0]
 			if (node.tag !== 'img' || !src) return note('▶ VIDEO')
 			const entry = pictures.get(src)
-			if (entry.image) return pictureCells(entry.image, Math.min(width, 56), 12)
+			if (entry.image) {
+				const columns = Math.min(width, 100)
+				return pictureCells(entry.image, columns, 14, { scale: Math.min(1, columns / entry.image.width) })
+			}
 			return note(entry.loading ? 'LOADING THE IMAGE…' : (entry.failed ?? 'This image cannot be shown.'))
 		},
 		enabled: (fieldset) => fieldset.attrs.disabled === undefined && !view.suppressed(fieldset),
@@ -438,8 +450,9 @@ export function createScreen({
 	}
 
 	function notice(width) {
-		if (!state.message) return []
-		const cells = cellsOf(` ${state.message}`, { fg: 'you', bg: 'panel', keep: true })
+		const text = state.message || (state.slow ? 'Loading…' : '')
+		if (!text) return []
+		const cells = cellsOf(` ${text}`, { fg: 'you', bg: 'panel', keep: true })
 		return wrap(cells, width - 1)
 			.slice(0, 4)
 			.map((each) => [...each, ...Array.from({ length: width - each.length }, () => ({ ch: ' ', bg: 'panel' }))])
@@ -555,6 +568,7 @@ export function createScreen({
 			`/events?subjects=${encodeURIComponent(subjects)}&after=${encodeURIComponent(cursor)}`,
 			() => {
 				if (waiting) return
+				state.pages.clear()
 				waiting = later(300, () => {
 					waiting = null
 					refresh()
@@ -613,21 +627,60 @@ export function createScreen({
 		if (state.regions.html?.attrs['data-effects'] === 'off') state.dim = 1
 		listen()
 		changed()
+		warm()
+	}
+
+	function fetchPage(path) {
+		const kept = state.pages.get(path)
+		if (kept && Date.now() - kept.at < pageKeptMs) return kept.reply
+		const reply = agent.get(path)
+		reply.catch(() => state.pages.delete(path))
+		state.pages.delete(path)
+		state.pages.set(path, { reply, at: Date.now() })
+		if (state.pages.size > pagesKept) state.pages.delete(state.pages.keys().next().value)
+		return reply
+	}
+
+	function warm() {
+		clearTimeout(state.warming)
+		state.timers.delete(state.warming)
+		const mine = later(warmAfterMs, async () => {
+			const rows = (state.built?.regions.main?.targets ?? []).filter((target) => isRow(target.node))
+			const at = rows.findIndex((target) => target.node === state.focus.main)
+			if (at < 0) return
+			for (const row of [rows[at], rows[at + 1], rows[at - 1]]) {
+				const href = row?.node.attrs['data-href']
+				if (state.busy || state.warming !== mine) return
+				if (href?.startsWith('/plans/') && href !== state.path) await fetchPage(href).catch(() => {})
+			}
+		})
+		state.warming = mine
 	}
 
 	async function load(path, { push = true, fresh = true } = {}) {
-		if (state.busy && fresh) return
-		state.busy = fresh
 		const ticket = ++state.loads
+		const slow = fresh
+			? later(slowAfterMs, () => {
+					state.slow = true
+					changed()
+				})
+			: null
+		if (fresh) state.busy = true
 		try {
-			const reply = await agent.get(path)
+			const reply = await (fresh ? fetchPage(path) : agent.get(path))
+			state.pages.delete(path)
 			if (state.closed || ticket !== state.loads) return
 			if (push && fresh && reply.path !== state.path) state.history.push(state.path)
 			show(reply, { fresh })
 		} catch (error) {
-			if (fresh) say(`Checkmate did not answer. ${error.message}`)
+			if (fresh && ticket === state.loads) say(`Checkmate did not answer. ${error.message}`)
 		} finally {
-			if (fresh) state.busy = false
+			clearTimeout(slow)
+			state.timers.delete(slow)
+			if (fresh && ticket === state.loads) {
+				state.busy = false
+				state.slow = false
+			}
 		}
 	}
 
@@ -673,6 +726,7 @@ export function createScreen({
 	}
 
 	async function send(path, fields) {
+		state.pages.clear()
 		const reply = await agent.post(path, fields)
 		if (reply.status !== 403) return reply
 		const page = await agent.get(state.path)
@@ -688,6 +742,7 @@ export function createScreen({
 		if (state.busy) return
 		state.busy = true
 		state.loads++
+		state.pages.clear()
 		try {
 			const reply = await send(path, fields)
 			if (state.closed) return
@@ -799,6 +854,7 @@ export function createScreen({
 		state.typing = isTextField(node)
 		state.caret = [...view.value(node)].length
 		changed()
+		warm()
 	}
 
 	function openDialog(button) {
@@ -1650,6 +1706,7 @@ export function createScreen({
 	function close() {
 		state.closed = true
 		viewer.close()
+		decoder.stop()
 		state.stopEvents?.()
 		for (const timer of state.timers) clearTimeout(timer)
 		state.timers.clear()

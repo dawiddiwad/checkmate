@@ -1,7 +1,8 @@
 import { closest, find, textOf } from './html.mjs'
 import { cellsOf, wrap } from './layout.mjs'
 import { keepFile, playFrames, stillPng } from './film.mjs'
-import { decodePng, fitScale, pictureCells, rawImage } from './picture.mjs'
+import { Worker } from 'node:worker_threads'
+import { fitScale, pictureCells, rawImage } from './picture.mjs'
 
 const scales = [0.125, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4]
 const textCap = { lines: 5000, chars: 1024 * 1024 }
@@ -20,19 +21,53 @@ function clock(seconds) {
 	return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`
 }
 
-export function createPictures({ agent, ffmpeg, changed }) {
+export function createDecoder() {
+	const waiting = new Map()
+	let worker = null
+	let asked = 0
+
+	function start() {
+		worker = new Worker(new URL('./picture-worker.mjs', import.meta.url))
+		worker.unref()
+		worker.on('message', ({ id, image }) => {
+			waiting.get(id)?.(image)
+			waiting.delete(id)
+		})
+		worker.on('error', stop)
+	}
+
+	function stop() {
+		worker?.terminate()
+		worker = null
+		for (const done of waiting.values()) done(null)
+		waiting.clear()
+	}
+
+	function decode(bytes) {
+		if (!worker) start()
+		const id = ++asked
+		return new Promise((resolve) => {
+			waiting.set(id, resolve)
+			worker.postMessage({ id, bytes })
+		})
+	}
+
+	return { decode, stop }
+}
+
+export function createPictures({ agent, ffmpeg, decoder, changed }) {
 	const pictures = new Map()
 
 	async function read(src) {
 		const reply = await agent.bytes(src)
 		if (reply.status >= 400) return { failed: 'Checkmate could not load this file.' }
-		const image = decodePng(reply.bytes)
+		const image = await decoder.decode(reply.bytes)
 		if (image) return { image }
 		if (!ffmpeg) return { failed: needsFfmpeg }
 		const file = keepFile(reply.bytes)
 		try {
 			const still = await stillPng(ffmpeg, file.path)
-			const converted = still && decodePng(still)
+			const converted = still && (await decoder.decode(still))
 			return converted ? { image: converted } : { failed: 'This image cannot be shown.' }
 		} finally {
 			file.drop()
@@ -56,7 +91,7 @@ export function createPictures({ agent, ffmpeg, changed }) {
 	return { get }
 }
 
-export function createViewer({ agent, ffmpeg, pictures, changed }) {
+export function createViewer({ agent, ffmpeg, pictures, decoder, changed }) {
 	let shown = null
 	let room = { width: 80, height: 20 }
 	let opened = 0
@@ -97,7 +132,7 @@ export function createViewer({ agent, ffmpeg, pictures, changed }) {
 		if (reply.status >= 400) throw new Error('refused')
 		const file = keepFile(reply.bytes)
 		const still = await stillPng(ffmpeg, file.path)
-		const poster = still && decodePng(still)
+		const poster = still && (await decoder.decode(still))
 		if (!poster || shown !== entry) {
 			file.drop()
 			entry.note = 'ffmpeg cannot read this video.'
@@ -203,6 +238,11 @@ export function createViewer({ agent, ffmpeg, pictures, changed }) {
 		const image = imageNow()
 		if (shown.note) return centre(wrap(line(shown.note, 'muted'), width), width, height)
 		if (!image) return centre([line('LOADING…', 'muted')], width, height)
+		if (shown.kind === 'image' && !shown.sized) {
+			shown.sized = true
+			const acrossScreen = Math.min(1, width / image.width)
+			if (acrossScreen > fitScale(image, width, height) * 1.5) shown.scale = acrossScreen
+		}
 		pan(image)
 		return centre(
 			pictureCells(image, width, height, { scale: scaleNow(image), x: shown.x, y: shown.y }),
@@ -288,8 +328,8 @@ export function createViewer({ agent, ffmpeg, pictures, changed }) {
 		if (film.ended) film.second = 0
 		film.ended = false
 		const scale = fitScale(film.size, room.width, room.height)
-		const width = Math.max(2, Math.round(film.size.width * scale))
-		const height = Math.max(2, Math.round((film.size.height * scale) / 2) * 2)
+		const width = Math.max(2, Math.round(film.size.width * scale) * 2)
+		const height = Math.max(2, Math.round(film.size.height * scale) * 2)
 		const entry = shown
 		film.stop = playFrames(
 			ffmpeg,

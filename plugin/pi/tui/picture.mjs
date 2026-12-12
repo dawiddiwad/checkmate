@@ -126,20 +126,46 @@ export function fitScale(image, columns, rows) {
 	return Math.min(1, columns / image.width, (rows * 2) / image.height)
 }
 
+const quadrants = [' ', '▘', '▝', '▀', '▖', '▌', '▞', '▛', '▗', '▚', '▐', '▜', '▄', '▙', '▟', '█']
+
+function distance(a, b) {
+	return (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2
+}
+
+function mean(colours) {
+	return [0, 1, 2].map((channel) =>
+		Math.round(colours.reduce((sum, each) => sum + each[channel], 0) / colours.length)
+	)
+}
+
+function quadrantCell(colours) {
+	let far = [0, 0]
+	for (let a = 0; a < 4; a++)
+		for (let b = a + 1; b < 4; b++)
+			if (distance(colours[a], colours[b]) > distance(colours[far[0]], colours[far[1]])) far = [a, b]
+	const lit = colours.map((each) => distance(each, colours[far[0]]) <= distance(each, colours[far[1]]))
+	const mask = lit.reduce((bits, on, at) => bits | (on ? 1 << at : 0), 0)
+	const ink = mean(colours.filter((_, at) => lit[at]))
+	const paper = mask === 15 ? ink : mean(colours.filter((_, at) => !lit[at]))
+	return { ch: quadrants[mask], rgb: [ink, paper], glue: true, keep: true }
+}
+
 export function pictureCells(image, columns, rows, { scale = fitScale(image, columns, rows), x = 0, y = 0 } = {}) {
 	const across = Math.max(1, Math.min(columns, Math.round(image.width * scale)))
 	const down = Math.max(1, Math.min(rows, Math.ceil((image.height * scale) / 2)))
-	const size = 1 / scale
+	const wide = 1 / scale / 2
+	const tall = 1 / scale
 	const lines = []
 	for (let row = 0; row < down; row++) {
 		const cells = []
 		for (let column = 0; column < across; column++) {
-			const left = x + column * size
-			const top = y + row * 2 * size
-			const upper = average(image, left, top, left + size, top + size)
-			const lower =
-				top + size < image.height ? average(image, left, top + size, left + size, top + size * 2) : [0, 0, 0]
-			cells.push({ ch: '▀', rgb: [upper, lower], glue: true, keep: true })
+			const left = x + column * wide * 2
+			const top = y + row * tall * 2
+			const dot = (dx, dy) =>
+				top + dy * tall < image.height
+					? average(image, left + dx * wide, top + dy * tall, left + (dx + 1) * wide, top + (dy + 1) * tall)
+					: [0, 0, 0]
+			cells.push(quadrantCell([dot(0, 0), dot(1, 0), dot(0, 1), dot(1, 1)]))
 		}
 		lines.push(cells)
 	}

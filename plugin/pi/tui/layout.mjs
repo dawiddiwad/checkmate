@@ -453,6 +453,8 @@ export function block(node, width, ink, page, bare = false) {
 	else if (style.display === 'details') lines = details(node, inner, own, page)
 	else if (style.display === 'textarea') lines = textarea(node, inner, page)
 	else if (style.display === 'pre') lines = pre(node, inner, own, style)
+	else if (style.display === 'picture')
+		lines = page.picture(node, inner).map((cells) => cells.map((cell) => ({ ...cell, target: own.target })))
 	else if (style.display === 'rule') lines = [cellsOf('─'.repeat(inner), { ...own, fg: 'faint' })]
 	else if (style.display === 'frame') {
 		const body = flow(node.children, Math.max(1, inner - 4), own, page).map((each) => [...space(own, 1), ...each])

@@ -270,6 +270,23 @@ const classes = {
 	'e84-dialog__text': { display: 'block', keep: true },
 	'e84-dialog__actions': { display: 'block', above: 1 },
 
+	'e84-evidence': { display: 'block', above: 1 },
+	'e84-evidence__bar': { display: 'row' },
+	'e84-evidence__title': { single: true },
+	'e84-evidence__name': keep,
+	'e84-evidence__size': { fg: 'muted', before: ' · ' },
+	'e84-evidence__acts': { w: 'fit', right: true },
+	'e84-evidence__shot': block,
+	'e84-evidence__play': none,
+	'e84-evidence__none': { display: 'block', fg: 'muted', keep: true },
+	'e84-evidence__cut': { display: 'block', fg: 'muted', keep: true },
+	'e84-file': { display: 'row' },
+	'e84-file__n': { w: 2, right: true, fg: 'muted' },
+	'e84-file__name': { single: true, keep: true },
+	'e84-file__size': { w: 'fit', fg: 'muted' },
+	'e84-file__kind': { w: 'fit', fg: 'muted' },
+	'e84-file__open': { w: 'fit', optional: true },
+	'e84-viewer__caption': { display: 'block', fg: 'muted', above: 1 },
 	'e84-prompt': { display: 'row' },
 	'e84-prompt__path': { single: true },
 	'e84-prompt__status': { w: 'fit', right: true },
@@ -360,6 +377,7 @@ export function styleOf(node) {
 						: '[i]'
 		}
 	}
+	if (node.attrs['data-ev-image'] !== undefined || node.tag === 'video') style.display = 'picture'
 	if (node.attrs.hidden !== undefined) style.hidden = true
 	if (node.attrs['data-stale-slot'] !== undefined && !node.children.length) style.display = 'none'
 	return style

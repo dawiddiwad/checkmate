@@ -1,6 +1,8 @@
 import { closest, find, findAll, hasClass, parseHtml, textOf } from './html.mjs'
 import { cellsOf, frameBox, layout, layoutChildren } from './layout.mjs'
 import { paint, splitLogo } from './crt.mjs'
+import { pictureCells } from './picture.mjs'
+import { createPictures, createViewer } from './viewer.mjs'
 import {
 	alertText,
 	focusable,
@@ -41,6 +43,14 @@ function attr(name, value) {
 	return (node) => (value === undefined ? node.attrs[name] !== undefined : node.attrs[name] === value)
 }
 
+function isFkey(node) {
+	return Boolean(node.tag) && node.attrs['data-fkey'] !== undefined
+}
+
+function inside(box, x, y) {
+	return Boolean(box) && x >= box.x && x < box.x + box.width && y >= box.y && y < box.y + box.height
+}
+
 function messageDoc(title, text) {
 	const root = parseHtml(
 		'<html><body><div class="e84-main"><main class="e84-frame"><h1 class="e84-frame__title"></h1><div data-scroll><pre></pre></div></main></div></body></html>'
@@ -50,7 +60,7 @@ function messageDoc(title, text) {
 	return root
 }
 
-export function createScreen({ agent, size, requestRender, leave, depth = 'truecolor' }) {
+export function createScreen({ agent, size, requestRender, leave, depth = 'truecolor', ffmpeg = null }) {
 	const state = {
 		path: '/',
 		doc: parseHtml(''),
@@ -79,6 +89,8 @@ export function createScreen({ agent, size, requestRender, leave, depth = 'truec
 		loads: 0,
 	}
 
+	const pictures = createPictures({ agent, ffmpeg, changed })
+	const viewer = createViewer({ agent, ffmpeg, pictures, changed })
 	const groupKey = (node) => `radio:${formOf(node)?.attrs.action ?? ''}|${node.attrs.name ?? ''}`
 	const extraKey = (node) => `extra:${rowOf(node)?.attrs['data-key'] ?? ''}:${node.attrs['data-extra']}`
 	const focusNode = () => (state.overlay?.kind === 'dialog' ? state.overlay.focus : state.focus[state.region]) ?? null
@@ -114,6 +126,14 @@ export function createScreen({ agent, size, requestRender, leave, depth = 'truec
 		},
 		selected: (node) => state.selects.get(keyOf(node)) ?? initialChoice(node),
 		open: (node) => state.folds.get(keyOf(node)) ?? node.attrs.open !== undefined,
+		picture(node, width) {
+			const note = (text) => [cellsOf(text, { fg: 'muted', bg: 'glass', keep: true })]
+			const src = (node.attrs.src ?? '').split('#')[0]
+			if (node.tag !== 'img' || !src) return note('▶ VIDEO')
+			const entry = pictures.get(src)
+			if (entry.image) return pictureCells(entry.image, Math.min(width, 56), 12)
+			return note(entry.loading ? 'LOADING THE IMAGE…' : (entry.failed ?? 'This image cannot be shown.'))
+		},
 		enabled: (fieldset) => fieldset.attrs.disabled === undefined && !view.suppressed(fieldset),
 		visible: () => true,
 	}
@@ -175,7 +195,12 @@ export function createScreen({ agent, size, requestRender, leave, depth = 'truec
 		const { nav, side, drawer, main } = state.regions
 		const narrow = width < 100
 		const sideOnly = Boolean(side) && narrow && (state.region === 'side' || Boolean(drawer))
-		const sideWidth = side ? (sideOnly ? width : Math.min(64, Math.max(36, Math.floor(width * 0.4)))) : 0
+		const share = drawer?.attrs['data-viewer-pane'] !== undefined ? 0.55 : 0.4
+		const sideWidth = side
+			? sideOnly
+				? width
+				: Math.max(36, Math.min(share > 0.5 ? 96 : 64, Math.floor(width * share)))
+			: 0
 		const showNav = Boolean(nav) && !sideOnly && width - sideWidth >= 90
 		const navWidth = showNav ? railWidth : 0
 		const mainWidth = sideOnly ? 0 : width - navWidth - sideWidth
@@ -235,6 +260,7 @@ export function createScreen({ agent, size, requestRender, leave, depth = 'truec
 		const region = buildRegion(name, width - 4)
 		built[name] = region
 		const room = height - 2
+		built.rects.push({ name, x, y, width, height })
 		const scroll = keepVisible(name, region, room)
 		region.room = room
 		const active = state.region === name && !state.overlay
@@ -266,6 +292,7 @@ export function createScreen({ agent, size, requestRender, leave, depth = 'truec
 			}
 			return { title: overlay.title.toUpperCase(), lines }
 		}
+		if (overlay.kind === 'viewer') return { title: viewer.title(), lines: viewer.lines(width, overlay.rows) }
 		if (overlay.kind === 'confirm')
 			return {
 				title: overlay.title.toUpperCase(),
@@ -275,7 +302,11 @@ export function createScreen({ agent, size, requestRender, leave, depth = 'truec
 						focusable: () => false,
 					}).map((each) => each.map((cell) => ({ ...cell, ch: cell.ch }))),
 					[],
-					text(`[ENTER] ${overlay.yes.toUpperCase()}    [ESC] CANCEL`, 'you'),
+					[
+						...cellsOf(`[ENTER] ${overlay.yes.toUpperCase()}`, { ...ink, fg: 'you', click: 'yes' }),
+						...text('    '),
+						...cellsOf('[ESC] CANCEL', { ...ink, fg: 'you', click: 'no' }),
+					],
 				],
 			}
 		if (overlay.kind === 'keys')
@@ -294,7 +325,7 @@ export function createScreen({ agent, size, requestRender, leave, depth = 'truec
 		const results = overlay.results.map((entry, at) => {
 			const tone = at === overlay.at ? { fg: 'on', bg: 'fill' } : { fg: 'ink', bg: 'glass' }
 			const line = `${entry.kind.toUpperCase().padEnd(9)} ${String(entry.id).padEnd(18).slice(0, 18)} ${entry.title}`
-			return cellsOf(line.slice(0, width).padEnd(width), { ...tone, keep: true })
+			return cellsOf(line.slice(0, width).padEnd(width), { ...tone, keep: true, click: at })
 		})
 		const none = overlay.query && !results.length ? [text(overlay.note || 'Nothing matches.', 'muted')] : []
 		return {
@@ -304,10 +335,12 @@ export function createScreen({ agent, size, requestRender, leave, depth = 'truec
 	}
 
 	function putOverlay(grid, width, height) {
-		const boxWidth = Math.min(width - 4, 86)
-		const { title, lines } = overlayLines(boxWidth - 4)
-		const room = Math.max(1, height - 6)
 		const overlay = state.overlay
+		const whole = overlay.kind === 'viewer'
+		const boxWidth = whole ? width : Math.min(width - 4, 86)
+		const room = Math.max(1, height - (whole ? 2 : 6))
+		overlay.rows = room
+		const { title, lines } = overlayLines(boxWidth - 4)
 		const target = overlay.targets?.find((each) => each.node === overlay.focus)
 		let scroll = Math.min(overlay.scroll ?? 0, Math.max(0, lines.length - room))
 		if (target && target.bottom >= scroll + room) scroll = target.bottom - room + 1
@@ -315,14 +348,17 @@ export function createScreen({ agent, size, requestRender, leave, depth = 'truec
 		overlay.scroll = scroll
 		const ink = { fg: 'ink', bg: 'glass' }
 		const body = lines.slice(scroll, scroll + room).map((each) => [{ ...glass }, ...each])
-		const box = frameBox(body, boxWidth, cellsOf(title, { ...ink, keep: true }), 'double', ink)
+		while (whole && body.length < room) body.push([])
+		const foot = whole ? viewer.hints() : ''
+		const box = frameBox(body, boxWidth, cellsOf(title, { ...ink, keep: true }), 'double', ink, foot)
 		const x = Math.floor((width - boxWidth) / 2)
-		const y = Math.max(1, Math.floor((height - box.length) / 2))
+		const y = whole ? 0 : Math.max(1, Math.floor((height - box.length) / 2))
 		const shadow = Array.from({ length: box.length }, () =>
 			Array.from({ length: boxWidth }, () => ({ ch: ' ', fg: 'ink', bg: 'shadow' }))
 		)
 		put(grid, shadow, x + 2, y + 1, boxWidth, box.length)
 		put(grid, box, x, y, boxWidth, box.length)
+		return { x, y, width: boxWidth, height: box.length }
 	}
 
 	function promptLine(width) {
@@ -344,13 +380,14 @@ export function createScreen({ agent, size, requestRender, leave, depth = 'truec
 
 	function build(width, height) {
 		const grid = Array.from({ length: height }, () => Array.from({ length: width }, () => ({ ...glass })))
-		const built = {}
+		const built = { rects: [], overlayBox: null }
 		const { head, nav, main, drawer, fbar } = state.regions
 		let top = 0
 		if (head) {
 			built.head = buildRegion('head', width - 2)
 			put(grid, built.head.lines, 1, 0, width - 2, 2)
 			top = Math.min(2, built.head.lines.length) + 1
+			built.rects.push({ name: 'head', x: 0, y: 0, width, height: top })
 		}
 		const middle = height - top - 2
 		const { navWidth, mainWidth, sideWidth } = plan(width, middle)
@@ -360,6 +397,7 @@ export function createScreen({ agent, size, requestRender, leave, depth = 'truec
 		else if (sideWidth) {
 			built.side = buildRegion('side', sideWidth - 1)
 			built.side.room = middle
+			built.rects.push({ name: 'side', x: width - sideWidth, y: top, width: sideWidth, height: middle })
 			const scroll = keepVisible('side', built.side, middle)
 			put(
 				grid,
@@ -374,8 +412,9 @@ export function createScreen({ agent, size, requestRender, leave, depth = 'truec
 		built.bar = { lines: [line], targets: targetsOf([line]), room: 1 }
 		pickFocus('bar', built.bar.targets)
 		put(grid, [line], 0, height - 2, width, 1)
-		if (fbar) put(grid, layout(fbar, width, view), 0, height - 1, width, 1)
-		if (state.overlay) putOverlay(grid, width, middle + top)
+		built.rects.push({ name: 'bar', x: 0, y: height - 2, width, height: 1 })
+		if (fbar) put(grid, layout(fbar, width, { ...view, focusable: isFkey }), 0, height - 1, width, 1)
+		if (state.overlay) built.overlayBox = putOverlay(grid, width, middle + top)
 		for (const name of regionOrder) if (state.focus[name]) state.focusKeys[name] = keyOf(state.focus[name])
 		if (!built[state.region]?.targets.length && !state.overlay) {
 			const next = ['main', 'side', 'nav', 'head', 'bar'].find((name) => built[name]?.targets.length)
@@ -384,7 +423,7 @@ export function createScreen({ agent, size, requestRender, leave, depth = 'truec
 				return build(width, height)
 			}
 		}
-		return { grid, regions: built, width, height }
+		return { grid, regions: built, rects: built.rects, overlayBox: built.overlayBox, width, height }
 	}
 
 	function marked() {
@@ -492,7 +531,7 @@ export function createScreen({ agent, size, requestRender, leave, depth = 'truec
 	}
 
 	function refresh() {
-		if (state.busy || state.typing || state.overlay?.kind === 'confirm' || state.overlay?.kind === 'find') return
+		if (state.busy || state.typing || ['confirm', 'find', 'viewer'].includes(state.overlay?.kind)) return
 		load(state.path, { push: false, fresh: false })
 	}
 
@@ -595,7 +634,22 @@ export function createScreen({ agent, size, requestRender, leave, depth = 'truec
 		changed()
 	}
 
+	function openViewer(link) {
+		const links = findAll(state.doc, attr('data-view'))
+		viewer.open(link, links)
+		state.overlay = { kind: 'viewer' }
+		state.typing = false
+		changed()
+	}
+
+	function viewerKey(name) {
+		const reply = viewer.key(name)
+		if (reply.close) return closeOverlay()
+		if (reply.say) say(reply.say)
+	}
+
 	function closeOverlay() {
+		if (state.overlay?.kind === 'viewer') viewer.close()
 		state.overlay = null
 		state.typing = false
 		changed()
@@ -640,9 +694,14 @@ export function createScreen({ agent, size, requestRender, leave, depth = 'truec
 		if (!node) return
 		if (isRow(node)) {
 			if (node.attrs['data-href']) return open(node.attrs['data-href'])
+			const opener = find(node, attr('data-view'))
+			if (opener) return openViewer(opener)
 			const first = options(node)[0]
 			return first ? activate(first) : undefined
 		}
+		if (node.tag === 'a' && node.attrs['data-view'] !== undefined) return openViewer(node)
+		if (node.tag === 'a' && node.attrs.download !== undefined)
+			return say(`Download: ${agent.origin}${node.attrs.href}`)
 		if (node.tag === 'a') return node.attrs['data-reveal'] !== undefined ? reveal(node) : open(node.attrs.href)
 		if (node.tag === 'button') return press(node)
 		if (node.tag === 'summary') {
@@ -850,6 +909,7 @@ export function createScreen({ agent, size, requestRender, leave, depth = 'truec
 		const overlay = state.overlay
 		const hadMessage = state.message
 		if (hadMessage) state.message = ''
+		if (overlay?.kind === 'viewer') return name === '?' ? fkey(1) : viewerKey(name)
 		if (overlay?.kind === 'find') return findKey(name, text)
 		if (overlay?.kind === 'keys') return closeOverlay()
 		if (overlay?.kind === 'confirm') {
@@ -917,6 +977,53 @@ export function createScreen({ agent, size, requestRender, leave, depth = 'truec
 		if (hadMessage) changed()
 	}
 
+	function scrollBy(name, lines) {
+		const region = state.built?.regions[name]
+		if (!region?.room) return
+		const most = Math.max(0, region.lines.length - region.room)
+		state.scroll[name] = Math.max(0, Math.min(most, (state.scroll[name] ?? 0) + lines))
+		if (name === state.region) state.freeScroll = true
+		changed()
+	}
+
+	function overlayPress(cell, within) {
+		const overlay = state.overlay
+		if (overlay.kind === 'viewer') return undefined
+		if (!within || overlay.kind === 'keys') return key('escape')
+		if (overlay.kind === 'confirm' && cell.click) return key(cell.click === 'yes' ? 'enter' : 'escape')
+		if (overlay.kind === 'find' && typeof cell.click === 'number') {
+			overlay.at = cell.click
+			return key('enter')
+		}
+		if (overlay.kind !== 'dialog' || !cell.target) return
+		setFocus(cell.target)
+		if (!isTextField(cell.target)) activate(cell.target)
+	}
+
+	function mouse({ type, x, y, delta = 0 }) {
+		const built = state.built
+		const cell = built?.grid[y]?.[x]
+		if (state.closed || !cell) return
+		const rect = built.rects.find((each) => inside(each, x, y))
+		if (type === 'wheel') {
+			if (state.overlay?.kind === 'viewer') return void viewer.scroll(delta * 3)
+			if (state.overlay) return key(delta > 0 ? 'down' : 'up')
+			return rect ? scrollBy(rect.name, delta * 3) : undefined
+		}
+		if (type !== 'press') return
+		state.message = ''
+		if (state.overlay) return overlayPress(cell, inside(built.overlayBox, x, y))
+		if (cell.target && isFkey(cell.target)) return fkey(Number(cell.target.attrs['data-fkey']))
+		if (!rect) return changed()
+		state.region = rect.name
+		if (!cell.target) {
+			state.typing = false
+			return changed()
+		}
+		setFocus(cell.target)
+		if (!isTextField(cell.target)) activate(cell.target)
+	}
+
 	function flicker() {
 		const dip = (after, depth, hold) =>
 			later(after, () => {
@@ -935,6 +1042,7 @@ export function createScreen({ agent, size, requestRender, leave, depth = 'truec
 
 	function close() {
 		state.closed = true
+		viewer.close()
 		state.stopEvents?.()
 		for (const timer of state.timers) clearTimeout(timer)
 		state.timers.clear()
@@ -943,6 +1051,8 @@ export function createScreen({ agent, size, requestRender, leave, depth = 'truec
 	return {
 		render,
 		key,
+		mouse,
+		say,
 		open: (path) => load(path, { push: false }),
 		start: flicker,
 		close,

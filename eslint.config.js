@@ -43,7 +43,7 @@ export default [
 		files: ['plugin/pi/tui/*.mjs'],
 		languageOptions: {
 			globals: Object.fromEntries(
-				['AbortController', 'TextDecoder', 'URLSearchParams'].map((name) => [name, 'readonly'])
+				['AbortController', 'Buffer', 'TextDecoder', 'URLSearchParams'].map((name) => [name, 'readonly'])
 			),
 		},
 	},

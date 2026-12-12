@@ -91,12 +91,15 @@ export function paint(grid, options) {
 			const cell = cells[x]
 			if (cell.ch === '') continue
 			const marked = Boolean(cell.target) && options.marked.has(cell.target)
-			let [fg, bg] = colours(cell, palette, marked)
+			let [fg, bg] = cell.rgb ?? colours(cell, palette, marked)
 			if (options.effects) {
 				const lit = cell.ch !== ' ' || cells[x - 1]?.ch > ' ' || cells[x + 1]?.ch > ' '
-				if (lit && !fills[cell.bg] && !marked) bg = mix(bg, fg, cell.ch !== ' ' ? bloom : bloom / 2)
+				if (lit && !fills[cell.bg] && !marked && !cell.rgb)
+					bg = mix(bg, fg, cell.ch !== ' ' ? bloom : bloom / 2)
 				const shade =
-					Math.round(vignette(x, y, width, height) * options.dim * (y % 2 ? scanline : 1) * shades) / shades
+					Math.round(
+						vignette(x, y, width, height) * options.dim * (y % 2 && !cell.rgb ? scanline : 1) * shades
+					) / shades
 				fg = mix(palette.shadow, fg, cell.ghost ? shade * 0.4 : shade)
 				bg = mix(palette.shadow, bg, shade)
 			}

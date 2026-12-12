@@ -63,7 +63,7 @@ export function keyOf(node) {
 export function regionsOf(root) {
 	const body = find(root, tagged('body')) ?? root
 	const main = find(body, tagged('main'))
-	const drawer = find(body, has('data-drawer'))
+	const drawer = find(body, has('data-viewer-pane')) ?? find(body, has('data-drawer'))
 	const shell = find(body, (node) => hasClass(node, 'e84-main'))
 	const beside = shell
 		? shell.children.find(

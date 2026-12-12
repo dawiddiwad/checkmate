@@ -15,7 +15,7 @@ export function createAgent(origin) {
 		return { ...(cookie ? { Cookie: cookie } : {}), ...extra }
 	}
 
-	async function request(path, fields = null) {
+	async function request(path, fields = null, binary = false) {
 		let url = new URL(path, base)
 		let body = fields ? new URLSearchParams(fields) : null
 		for (let hops = 0; hops < 8; hops++) {
@@ -39,7 +39,8 @@ export function createAgent(origin) {
 				path: url.pathname + url.search + url.hash,
 				status: response.status,
 				type,
-				text: readable ? await response.text() : '',
+				text: readable && !binary ? await response.text() : '',
+				bytes: binary ? Buffer.from(await response.arrayBuffer()) : null,
 			}
 		}
 		throw new Error('Checkmate redirected too many times.')
@@ -70,6 +71,7 @@ export function createAgent(origin) {
 	return {
 		origin: base.origin,
 		get: (path) => request(path),
+		bytes: (path) => request(path, null, true),
 		post: (path, fields) => request(path, fields),
 		events,
 	}

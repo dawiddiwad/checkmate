@@ -195,10 +195,8 @@ test('A2: the turn rule — with three turns claimed a fourth runner is refused 
 	await until(() => !existsSync(markerOf(workspace, fourth.workId)), 'The refused runner removing its marker')
 	assert.equal(loadWork(opened, fourth.workId, new Date()).state.state, 'requested')
 	assert.equal(stateOf(opened, fourth.requestId), 'waiting')
-	assert.match(
-		readFileSync(join(workspace, '.checkmate', 'tmp', `work-${fourth.workId}.log`), 'utf8'),
-		/Waiting: 3 chats are working/
-	)
+	const log = join(workspace, '.checkmate', 'tmp', `work-${fourth.workId}.log`)
+	await until(() => /Waiting: 3 chats are working/.test(readFileSync(log, 'utf8')), 'The runner logging its refusal')
 	cancelWork(opened, 'oracle', { workId: fourth.workId, reason: 'Not needed.' })
 
 	// Two turns of one chat: the second waits while the first runs, and it waits behind the first.

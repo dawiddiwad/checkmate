@@ -1,6 +1,6 @@
 {
 	"name": "checkmate",
-	"version": "1.0.0",
+	"version": "1.0.1",
 	"description": "Plan tests, resolve gaps, and collect evidence.",
 	"author": {
 		"name": "Dawid Dobrowolski"

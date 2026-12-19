@@ -50856,7 +50856,7 @@ var REBuilder = class {
     return this.cache.text_separators ??= /[><\uff5c]/;
   }
   get_pseudo_letter() {
-    return this.cache.src_pseudo_letter ??= new RegExp(`(?:(?!${this.get_text_separators().source}|${this.src_ZPCc})${this.src_Any})`);
+    return this.cache.src_pseudo_letter ??= new RegExp(`(?:(?!${this.get_text_separators().source}|${this.src_ZPCc})(?:${this.src_Any}))`);
   }
   get_ipv4_addr() {
     return this.cache.src_ip4 ??= /* @__PURE__ */ new RegExp("(?:(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])[.]){3}(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])");
@@ -50885,7 +50885,7 @@ var REBuilder = class {
     return this.cache.src_path_terminator ??= new RegExp(`${this.src_ZPCc}|${this.get_text_separators().source}`);
   }
   get_path() {
-    return this.cache.src_path ??= new RegExp(`(?:[/?#](?:${this.nestedPairRE("[", "]")}|${this.nestedPairRE("(", ")")}|${this.nestedPairRE("{", "}")}|\\"(?:(?!${this.src_ZCc}|["]).){1,100}\\"|\\'(?:(?!${this.src_ZCc}|[']).){1,100}\\'|\\'(?=${this.get_pseudo_letter().source}|[-])|\\.{2,20}[:]?[a-zA-Z0-9%/&]|\\.(?!${this.src_ZCc}|[.]|$)|` + (this.opts["---"] ? "\\-(?!--(?:[^-]|$))(?:-{0,19})|" : "\\-{1,20}|") + `,(?!${this.src_ZCc}|$)|;(?!${this.src_ZCc}|$)|\\!{1,20}(?!${this.src_ZCc}|[!]|$)|\\?(?!${this.src_ZCc}|[?]|$)|` + this.get_path_extra().source + `[\\\\/:%@#&=_~*]|(?!${this.get_path_terminator().source}).){1,${this.opts.maxLength}}|\\/)?`);
+    return this.cache.src_path ??= new RegExp(`(?:[/?#](?:${this.nestedPairRE("[", "]")}|${this.nestedPairRE("(", ")")}|${this.nestedPairRE("{", "}")}|\\"(?:(?!${this.src_ZCc}|["]).){1,100}\\"|\\'(?:(?!${this.src_ZCc}|[']).){1,100}\\'|\\'(?=${this.get_pseudo_letter().source}|[-]|:[a-zA-Z0-9])|\\.{2,20}[:]?[a-zA-Z0-9%/&]|\\.(?!${this.src_ZCc}|[.)]|$)|` + (this.opts["---"] ? "\\-(?!--(?:[^-]|$))(?:-{0,19})|" : "\\-{1,20}|") + `,(?!${this.src_ZCc}|$)|;(?!${this.src_ZCc}|$)|\\!{1,20}(?!${this.src_ZCc}|[!]|$)|\\?(?!${this.src_ZCc}|[?]|$)|` + this.get_path_extra().source + `[\\\\/:%@#&=_~*]|(?!${this.get_path_terminator().source}).){1,${this.opts.maxLength}}|\\/)?`);
   }
   get_mail_name() {
     return this.cache.src_mail_name ??= /* @__PURE__ */ new RegExp("[-!#$%&'*+/=?^_`{|}~a-zA-Z0-9](?:[-!#$%&'*+/=?^_`{|}~a-zA-Z0-9]|[.](?=[-!#$%&'*+/=?^_`{|}~a-zA-Z0-9])){0,63}");
@@ -50903,13 +50903,13 @@ var REBuilder = class {
     return this.cache.src_domain_root ??= new RegExp("(?:" + this.get_xn().source + `|${this.get_pseudo_letter().source}{1,63})`);
   }
   get_domain() {
-    return this.cache.src_domain ??= new RegExp("(?:" + this.get_xn().source + `|(?:${this.get_pseudo_letter().source})|(?:${this.get_pseudo_letter().source}(?:-|${this.get_pseudo_letter().source}){0,61}${this.get_pseudo_letter().source}))`);
+    return this.cache.src_domain ??= new RegExp(`(?:(?:${this.get_pseudo_letter().source})|(?:${this.get_pseudo_letter().source}(?:-|${this.get_pseudo_letter().source}){0,61}${this.get_pseudo_letter().source}))`);
   }
   get_url_host_port() {
     return this.cache.url_host_port ??= new RegExp("(?:" + this.get_ipv6_url_host().source + `|(?:(?:(?:${this.get_domain().source})\\.){0,10}${this.get_domain().source}))` + this.get_port().source + this.get_host_terminator().source);
   }
-  get_fuzzy_url_host_port() {
-    return this.cache.fuzzy_url_host_port ??= new RegExp("(?:" + (this.opts.fuzzyIP ? this.get_ipv4_addr().source + "|" : "") + `(?:(?:(?:${this.get_domain().source})\\.){1,10}(?:${this.get_tld().source})))` + this.get_host_terminator().source);
+  get_fuzzy_url_host() {
+    return this.cache.fuzzy_url_host ??= new RegExp(`(?:(?:${this.get_domain().source})\\.){1,10}(?:${this.get_tld().source})` + this.get_host_terminator().source, "i");
   }
   get_mail_host() {
     return this.cache.src_mail_host ??= new RegExp("(?:" + this.get_ipv6_mail_host().source + `|(?:(?:(?:${this.get_domain().source})\\.){0,4}${this.get_domain().source}))` + this.get_host_terminator().source);
@@ -50923,8 +50923,20 @@ var REBuilder = class {
   get_fuzzy_mail_host_search() {
     return this.cache.mail_fuzzy_host_search ??= new RegExp(`@${this.get_fuzzy_mail_host().source}`, "ig");
   }
-  get_fuzzy_link_search() {
-    return this.cache.link_fuzzy_search ??= new RegExp(`(^|(?![.:/\\-_@])(?:[$+<=>^\`|\uFF5C]|${this.src_ZPCc}))(?:(?![$+<=>^\`|\uFF5C])${this.get_fuzzy_url_host_port().source}${this.get_path().source})`, "ig");
+  get_tld_search() {
+    return this.cache.tld_search ??= new RegExp(`\\.(?:${this.get_tld().source})` + this.get_host_terminator().source, "ig");
+  }
+  get_fuzzy_ipv4_search() {
+    return this.cache.fuzzy_ipv4_search ??= new RegExp(`(?:^|(?![.:/\\-_@])(?:[$+<=>^\`|\uFF5C]|${this.src_ZPCc}))(${this.get_ipv4_addr().source})` + this.get_host_terminator().source, "ig");
+  }
+  get_fuzzy_link_host_validator() {
+    return this.cache.fuzzy_link_host_validator ??= new RegExp(`(?![.:/\\-_@])(?:[$+<=>^\`|\uFF5C]|${this.src_ZPCc})((?![$+<=>^\`|\uFF5C])${this.get_fuzzy_url_host().source})$`, "i");
+  }
+  get_fuzzy_link_host_at_start_validator() {
+    return this.cache.fuzzy_link_host_at_start_validator ??= new RegExp(`(?:^|(?![.:/\\-_@])(?:[$+<=>^\`|\uFF5C]|${this.src_ZPCc}))((?![$+<=>^\`|\uFF5C])${this.get_fuzzy_url_host().source})$`, "i");
+  }
+  get_path_validator() {
+    return this.cache.path_validator ??= new RegExp(this.get_path().source, "iy");
   }
   get_http_validator() {
     return this.cache.http_validator ??= new RegExp("\\/\\/" + (this.opts.urlAuth ? this.get_auth().source : "") + this.get_url_host_port().source + this.get_path().source, "iy");
@@ -50963,15 +50975,11 @@ var defaultSchemas = {
   "ftp:": web_schema,
   "//": {
     validate: function(text3, pos, self) {
+      if (pos >= 3 && (text3[pos - 3] === ":" || text3[pos - 3] === "/")) return 0;
       const re2 = self.re.get_relative_proto_validator();
       re2.lastIndex = pos;
       const m = re2.exec(text3);
-      if (m) {
-        if (pos >= 3 && text3[pos - 3] === ":") return 0;
-        if (pos >= 3 && text3[pos - 3] === "/") return 0;
-        return m[0].length;
-      }
-      return 0;
+      return m ? m[0].length : 0;
     },
     normalize: (match, self) => self.normalize(match)
   },
@@ -51132,9 +51140,12 @@ var LinkifyIt = class {
     re2.lastIndex = 0;
     while ((m = re2.exec(text3)) !== null) if (this.testSchemaAt(text3, m[2], re2.lastIndex)) return true;
     if (this.__opts__.fuzzyLink && this.__schemas__["http:"]) {
-      re2 = this.re.get_fuzzy_link_search();
-      re2.lastIndex = 0;
-      if (re2.exec(text3) !== null) return true;
+      if (this.__opts__.fuzzyIP) {
+        re2 = this.re.get_fuzzy_ipv4_search();
+        re2.lastIndex = 0;
+        if (re2.test(text3)) return true;
+      }
+      if (this.findFuzzyLinkHost(text3, 0)) return true;
     }
     if (this.__opts__.fuzzyEmail && this.__schemas__["mailto:"]) {
       if (text3.indexOf("@") >= 0) {
@@ -51148,6 +51159,28 @@ var LinkifyIt = class {
       }
     }
     return false;
+  }
+  findFuzzyLinkHost(text3, pos) {
+    const re2 = this.re.get_tld_search();
+    re2.lastIndex = pos;
+    let m;
+    while ((m = re2.exec(text3)) !== null) {
+      let start = Math.max(0, pos - 2, m.index - 64);
+      if (start > 0 && text3.charCodeAt(start) >= 56320 && text3.charCodeAt(start) <= 57343 && text3.charCodeAt(start - 1) >= 55296 && text3.charCodeAt(start - 1) <= 56319) start--;
+      const host = (start === 0 ? this.re.get_fuzzy_link_host_at_start_validator() : this.re.get_fuzzy_link_host_validator()).exec(text3.slice(start, re2.lastIndex));
+      if (!host) continue;
+      const index2 = re2.lastIndex - host[1].length;
+      if (index2 < pos) continue;
+      if (this.__opts__["---"] && text3[re2.lastIndex] === "-") {
+        const fullHost = this.re.get_fuzzy_url_host().exec(text3.slice(index2));
+        if (fullHost && fullHost[0].length > host[1].length) continue;
+      }
+      return {
+        schema: "",
+        index: index2,
+        lastIndex: re2.lastIndex
+      };
+    }
   }
   /**
   * Similar to {@link LinkifyIt.test} but checks only specific protocol tail exactly
@@ -51170,21 +51203,24 @@ var LinkifyIt = class {
   match(text3) {
     const result = [];
     const schemaRe = this.re.get_schema_search();
-    let fuzzyLinkRe;
+    let fuzzyIPRe;
     let mailHostRe;
     let mailNameRe;
+    let fuzzyDomainCandidate;
+    let fuzzyIPCandidate;
     let fuzzyLinkCandidate;
     let fuzzyEmailCandidate;
     let schemaPrefix;
     let schemaDone = false;
-    let fuzzyLinkDone = false;
+    let fuzzyDomainDone = !this.__opts__.fuzzyLink || !this.__schemas__["http:"];
+    let fuzzyIPDone = fuzzyDomainDone || !this.__opts__.fuzzyIP;
     let fuzzyEmailDone = false;
     let pos = 0;
     if (!text3.length) return null;
     schemaRe.lastIndex = 0;
-    if (this.__opts__.fuzzyLink && this.__schemas__["http:"]) {
-      fuzzyLinkRe = this.re.get_fuzzy_link_search();
-      fuzzyLinkRe.lastIndex = 0;
+    if (!fuzzyIPDone) {
+      fuzzyIPRe = this.re.get_fuzzy_ipv4_search();
+      fuzzyIPRe.lastIndex = 0;
     }
     if (this.__opts__.fuzzyEmail && this.__schemas__["mailto:"]) {
       mailHostRe = this.re.get_fuzzy_mail_host_search();
@@ -51213,26 +51249,33 @@ var LinkifyIt = class {
           if (mailHostRe.lastIndex < scanFrom) mailHostRe.lastIndex = scanFrom;
         }
       }
-      if (fuzzyLinkRe && !fuzzyLinkDone && (!fuzzyLinkCandidate || fuzzyLinkCandidate.index < pos)) {
-        if (fuzzyLinkRe.lastIndex < scanFrom) fuzzyLinkRe.lastIndex = scanFrom;
-        for (; ; ) {
-          const m = fuzzyLinkRe.exec(text3);
-          if (!m) {
-            fuzzyLinkDone = true;
-            fuzzyLinkCandidate = void 0;
-            break;
-          }
-          fuzzyLinkCandidate = {
-            schema: "",
-            index: m.index + m[1].length,
-            lastIndex: m.index + m[0].length
-          };
-          if (fuzzyLinkCandidate.index >= pos) break;
-          if (fuzzyLinkRe.lastIndex < scanFrom) fuzzyLinkRe.lastIndex = scanFrom;
+      if ((!fuzzyDomainDone || !fuzzyIPDone) && (!fuzzyLinkCandidate || fuzzyLinkCandidate.index < pos)) {
+        if (!fuzzyDomainDone && (!fuzzyDomainCandidate || fuzzyDomainCandidate.index < pos)) {
+          fuzzyDomainCandidate = this.findFuzzyLinkHost(text3, pos);
+          if (!fuzzyDomainCandidate) fuzzyDomainDone = true;
         }
+        if (fuzzyIPRe && !fuzzyIPDone && (!fuzzyIPCandidate || fuzzyIPCandidate.index < pos)) {
+          if (fuzzyIPRe.lastIndex < pos - 2) fuzzyIPRe.lastIndex = pos - 2;
+          for (; ; ) {
+            const m = fuzzyIPRe.exec(text3);
+            if (!m) {
+              fuzzyIPDone = true;
+              fuzzyIPCandidate = void 0;
+              break;
+            }
+            fuzzyIPCandidate = {
+              schema: "",
+              index: fuzzyIPRe.lastIndex - m[1].length,
+              lastIndex: fuzzyIPRe.lastIndex
+            };
+            if (fuzzyIPCandidate.index >= pos) break;
+          }
+        }
+        fuzzyLinkCandidate = fuzzyDomainCandidate;
+        if (fuzzyIPCandidate && (!fuzzyLinkCandidate || fuzzyIPCandidate.index <= fuzzyLinkCandidate.index)) fuzzyLinkCandidate = fuzzyIPCandidate;
       }
       let fuzzyCandidate = fuzzyEmailCandidate;
-      if (!fuzzyCandidate || fuzzyLinkCandidate && (fuzzyLinkCandidate.index < fuzzyCandidate.index || fuzzyLinkCandidate.index === fuzzyCandidate.index && fuzzyLinkCandidate.lastIndex > fuzzyCandidate.lastIndex)) fuzzyCandidate = fuzzyLinkCandidate;
+      if (!fuzzyCandidate || fuzzyLinkCandidate && fuzzyLinkCandidate.index < fuzzyCandidate.index) fuzzyCandidate = fuzzyLinkCandidate;
       let schemaCandidate;
       if (!schemaDone) for (; ; ) {
         if (!schemaPrefix) {
@@ -51267,6 +51310,16 @@ var LinkifyIt = class {
       }
       let candidate = schemaCandidate;
       if (!candidate || fuzzyEmailCandidate && (fuzzyEmailCandidate.index < candidate.index || fuzzyEmailCandidate.index === candidate.index && fuzzyEmailCandidate.lastIndex > candidate.lastIndex)) candidate = fuzzyEmailCandidate;
+      if (fuzzyLinkCandidate && (!candidate || fuzzyLinkCandidate.index <= candidate.index)) {
+        const pathRe = this.re.get_path_validator();
+        pathRe.lastIndex = fuzzyLinkCandidate.lastIndex;
+        const path = pathRe.exec(text3);
+        fuzzyLinkCandidate = {
+          schema: "",
+          index: fuzzyLinkCandidate.index,
+          lastIndex: path ? pathRe.lastIndex : fuzzyLinkCandidate.lastIndex
+        };
+      }
       if (!candidate || fuzzyLinkCandidate && (fuzzyLinkCandidate.index < candidate.index || fuzzyLinkCandidate.index === candidate.index && fuzzyLinkCandidate.lastIndex > candidate.lastIndex)) candidate = fuzzyLinkCandidate;
       if (!candidate) break;
       if (candidate === fuzzyEmailCandidate) fuzzyEmailCandidate = void 0;
@@ -51334,14 +51387,14 @@ var LinkifyIt = class {
 // node_modules/markdown-it/dist/markdown-it.mjs
 var import_punycode = __toESM(require_punycode(), 1);
 var __defProp2 = Object.defineProperty;
-var __exportAll = (all2, no_symbols) => {
-  let target = {};
+var __exportAll = (all2, flags) => {
+  let target = Object.setPrototypeOf({}, null);
   for (var name2 in all2) __defProp2(target, name2, {
     get: all2[name2],
     enumerable: true
   });
-  if (!no_symbols) __defProp2(target, Symbol.toStringTag, { value: "Module" });
-  return target;
+  if (!(flags & 1)) __defProp2(target, Symbol.toStringTag, { value: "Module" });
+  return flags & 2 ? target : Object.preventExtensions(target);
 };
 var utils_exports = /* @__PURE__ */ __exportAll({
   arrayReplaceAt: () => arrayReplaceAt,
@@ -51466,6 +51519,7 @@ function isPunctChar(ch) {
   return P.test(ch) || S.test(ch);
 }
 function isPunctCharCode(code2) {
+  if (code2 < 128) return isMdAsciiPunct(code2);
   return isPunctChar(fromCodePoint(code2));
 }
 function isMdAsciiPunct(ch) {
@@ -51508,7 +51562,7 @@ function isMdAsciiPunct(ch) {
   }
 }
 function normalizeReference(str) {
-  str = str.trim().replace(/\s+/g, " ");
+  str = asciiTrim(str).replace(/[ \t\n\r]+/g, " ");
   return str.toLowerCase().toUpperCase();
 }
 function isAsciiTrimmable(c) {
@@ -51655,109 +51709,16 @@ var helpers_exports = /* @__PURE__ */ __exportAll({
   parseLinkLabel: () => parseLinkLabel,
   parseLinkTitle: () => parseLinkTitle
 });
-function _typeof(o) {
-  "@babel/helpers - typeof";
-  return _typeof = "function" == typeof Symbol && "symbol" == typeof Symbol.iterator ? function(o2) {
-    return typeof o2;
-  } : function(o2) {
-    return o2 && "function" == typeof Symbol && o2.constructor === Symbol && o2 !== Symbol.prototype ? "symbol" : typeof o2;
-  }, _typeof(o);
-}
-function toPrimitive(t, r) {
-  if ("object" != _typeof(t) || !t) return t;
-  var e = t[Symbol.toPrimitive];
-  if (void 0 !== e) {
-    var i = e.call(t, r || "default");
-    if ("object" != _typeof(i)) return i;
-    throw new TypeError("@@toPrimitive must return a primitive value.");
-  }
-  return ("string" === r ? String : Number)(t);
-}
-function toPropertyKey(t) {
-  var i = toPrimitive(t, "string");
-  return "symbol" == _typeof(i) ? i : i + "";
-}
-function _defineProperty(e, r, t) {
-  return (r = toPropertyKey(r)) in e ? Object.defineProperty(e, r, {
-    value: t,
-    enumerable: true,
-    configurable: true,
-    writable: true
-  }) : e[r] = t, e;
-}
 var Token = class {
   constructor(type, tag, nesting) {
-    _defineProperty(
-      this,
-      /**
-      * Source map info. Format: `[ line_begin, line_end ]`
-      */
-      "map",
-      null
-    );
-    _defineProperty(
-      this,
-      /**
-      * nesting level, the same as `state.level`
-      */
-      "level",
-      0
-    );
-    _defineProperty(
-      this,
-      /**
-      * An array of child nodes (inline and img tokens)
-      */
-      "children",
-      null
-    );
-    _defineProperty(
-      this,
-      /**
-      * In a case of self-closing tag (code, html, fence, etc.),
-      * it has contents of this tag.
-      */
-      "content",
-      ""
-    );
-    _defineProperty(
-      this,
-      /**
-      * '*' or '_' for emphasis, fence string for fence, etc.
-      */
-      "markup",
-      ""
-    );
-    _defineProperty(
-      this,
-      /**
-      * Additional information:
-      *
-      * - Info string for "fence" tokens
-      * - The value "auto" for autolink "link_open" and "link_close" tokens
-      * - The string value of the item marker for ordered-list "list_item_open" tokens
-      */
-      "info",
-      ""
-    );
-    _defineProperty(
-      this,
-      /**
-      * True for block-level tokens, false for inline tokens.
-      * Used in renderer to calculate line breaks
-      */
-      "block",
-      false
-    );
-    _defineProperty(
-      this,
-      /**
-      * If it's true, ignore this element when rendering. Used for tight lists
-      * to hide paragraphs.
-      */
-      "hidden",
-      false
-    );
+    this.map = null;
+    this.level = 0;
+    this.children = null;
+    this.content = "";
+    this.markup = "";
+    this.info = "";
+    this.block = false;
+    this.hidden = false;
     this.type = type;
     this.tag = tag;
     this.attrs = null;
@@ -51808,6 +51769,36 @@ var Token = class {
     else this.attrs[idx][1] = `${this.attrs[idx][1]} ${value2}`;
   }
 };
+function _typeof(o) {
+  "@babel/helpers - typeof";
+  return _typeof = "function" == typeof Symbol && "symbol" == typeof Symbol.iterator ? function(o2) {
+    return typeof o2;
+  } : function(o2) {
+    return o2 && "function" == typeof Symbol && o2.constructor === Symbol && o2 !== Symbol.prototype ? "symbol" : typeof o2;
+  }, _typeof(o);
+}
+function toPrimitive(t, e) {
+  if ("object" != _typeof(t) || !t) return t;
+  var r;
+  if ("undefined" != typeof Symbol && void 0 !== (r = t[Symbol.toPrimitive])) {
+    var i = r.call(t, e || "default");
+    if ("object" != _typeof(i)) return i;
+    throw new TypeError("@@toPrimitive must return a primitive value.");
+  }
+  return ("string" === e ? String : Number)(t);
+}
+function toPropertyKey(t) {
+  var i = toPrimitive(t, "string");
+  return "symbol" == _typeof(i) ? i : i + "";
+}
+function _defineProperty(e, r, t) {
+  return (r = toPropertyKey(r)) in e ? Object.defineProperty(e, r, {
+    value: t,
+    enumerable: true,
+    configurable: true,
+    writable: true
+  }) : e[r] = t, e;
+}
 var Ruler = class {
   constructor() {
     _defineProperty(
@@ -52213,9 +52204,9 @@ var StateCore = class {
 var UNNORMALIZED_NEWLINE_RE = /\r\n?/g;
 var NULL_RE = /\0/g;
 function normalize2(state) {
-  let str;
-  str = state.src.replace(UNNORMALIZED_NEWLINE_RE, "\n");
-  str = str.replace(NULL_RE, "\uFFFD");
+  let str = state.src;
+  if (str.indexOf("\r") >= 0) str = str.replace(UNNORMALIZED_NEWLINE_RE, "\n");
+  if (str.indexOf("\0") >= 0) str = str.replace(NULL_RE, "\uFFFD");
   state.src = str;
 }
 function block(state) {
@@ -52239,7 +52230,9 @@ function strip_references(state) {
   if (tokens.length !== last) tokens.length = last;
 }
 function inline(state) {
+  var _state$env;
   const tokens = state.tokens;
+  if ((_state$env = state.env) === null || _state$env === void 0 ? void 0 : _state$env.references) state.env.referenceBudget = Math.max(1e5, state.src.length);
   for (let i = 0, l = tokens.length; i < l; i++) {
     const tok = tokens[i];
     if (tok.type === "inline") state.md.inline.parse(tok.content, state.md, state.env, tok.children);
@@ -52450,8 +52443,8 @@ function process_inlines(tokens, state) {
         nextChar = tokens[j].content.charCodeAt(0);
         break;
       }
-      const isLastPunctChar = isMdAsciiPunct(lastChar) || isPunctCharCode(lastChar);
-      const isNextPunctChar = isMdAsciiPunct(nextChar) || isPunctCharCode(nextChar);
+      const isLastPunctChar = isPunctCharCode(lastChar);
+      const isNextPunctChar = isPunctCharCode(nextChar);
       const isLastWhiteSpace = isWhiteSpace(lastChar);
       const isNextWhiteSpace = isWhiteSpace(nextChar);
       if (isNextWhiteSpace) canOpen = false;
@@ -52689,7 +52682,6 @@ var StateBlock = class {
     return queue2.join("");
   }
 };
-var MAX_AUTOCOMPLETED_CELLS = 65536;
 function getLine(state, line) {
   const pos = state.bMarks[line] + state.tShift[line];
   const max = state.eMarks[line];
@@ -52722,6 +52714,7 @@ function escapedSplit(str) {
   return result;
 }
 function table2(state, startLine, endLine, silent) {
+  var _state$env, _state$env2, _state$env2$tableCell;
   if (startLine + 2 > endLine) return false;
   let nextLine2 = startLine + 1;
   if (state.sCount[nextLine2] < state.blkIndent) return false;
@@ -52762,6 +52755,8 @@ function table2(state, startLine, endLine, silent) {
   const columnCount = columns3.length;
   if (columnCount === 0 || columnCount !== aligns.length) return false;
   if (silent) return true;
+  (_state$env = state.env) !== null && _state$env !== void 0 || (state.env = {});
+  (_state$env2$tableCell = (_state$env2 = state.env).tableCellBudget) !== null && _state$env2$tableCell !== void 0 || (_state$env2.tableCellBudget = 1e5);
   const oldParentType = state.parentType;
   state.parentType = "table";
   const terminatorRules = state.md.block.ruler.getRules("blockquote");
@@ -52783,7 +52778,6 @@ function table2(state, startLine, endLine, silent) {
   state.push("tr_close", "tr", -1);
   state.push("thead_close", "thead", -1);
   let tbodyLines;
-  let autocompletedCells = 0;
   for (nextLine2 = startLine + 2; nextLine2 < endLine; nextLine2++) {
     if (state.sCount[nextLine2] < state.blkIndent) break;
     let terminate = false;
@@ -52798,8 +52792,9 @@ function table2(state, startLine, endLine, silent) {
     columns3 = escapedSplit(lineText);
     if (columns3.length && columns3[0] === "") columns3.shift();
     if (columns3.length && columns3[columns3.length - 1] === "") columns3.pop();
-    autocompletedCells += columnCount - columns3.length;
-    if (autocompletedCells > MAX_AUTOCOMPLETED_CELLS) break;
+    const missingCells = Math.max(0, columnCount - columns3.length);
+    if (missingCells > state.env.tableCellBudget) break;
+    state.env.tableCellBudget -= missingCells;
     if (nextLine2 === startLine + 2) {
       const token_tbo = state.push("tbody_open", "tbody", 1);
       token_tbo.map = tbodyLines = [startLine + 2, 0];
@@ -53379,13 +53374,16 @@ var html_blocks_default = [
   "track",
   "ul"
 ];
-var open_tag = `<[A-Za-z][A-Za-z0-9\\-]*(?:\\s+[a-zA-Z_:][a-zA-Z0-9:._-]*(?:\\s*=\\s*(?:[^"'=<>\`\\x00-\\x20]+|'[^']*'|"[^"]*"))?)*\\s*\\/?>`;
-var close_tag = "<\\/[A-Za-z][A-Za-z0-9\\-]*\\s*>";
+var attr_name = "[a-zA-Z_:][a-zA-Z0-9:._-]*";
+var attr_value = `(?:[^"'=<>\`\\x00-\\x20]+|'[^']*'|"[^"]*")`;
+var ws2 = "[ \\t\\n\\r]";
+var open_tag = `<[A-Za-z][A-Za-z0-9\\-]*${`(?:${ws2}+${attr_name}(?:${ws2}*=${ws2}*${attr_value})?)`}*${ws2}*\\/?>`;
+var close_tag = `<\\/[A-Za-z][A-Za-z0-9\\-]*${ws2}*>`;
 new RegExp(`^(?:${open_tag}|${close_tag}|<!---?>|<!--(?:[^-]|-[^-]|--[^>])*-->|<[?][\\s\\S]*?[?]>|<![A-Za-z][^>]*>|<!\\[CDATA\\[[\\s\\S]*?\\]\\]>)`);
 var HTML_OPEN_CLOSE_TAG_RE = new RegExp(`^(?:${open_tag}|${close_tag})`);
 var HTML_SEQUENCES = [
   [
-    /^<(script|pre|style|textarea)(?=(\s|>|$))/i,
+    /^<(script|pre|style|textarea)(?=([ \t]|>|$))/i,
     /<\/(script|pre|style|textarea)>/i,
     true
   ],
@@ -53410,12 +53408,12 @@ var HTML_SEQUENCES = [
     true
   ],
   [
-    new RegExp(`^</?(${html_blocks_default.join("|")})(?=(\\s|/?>|$))`, "i"),
+    new RegExp(`^</?(${html_blocks_default.join("|")})(?=([ \\t]|/?>|$))`, "i"),
     /^$/,
     true
   ],
   [
-    new RegExp(`${HTML_OPEN_CLOSE_TAG_RE.source}\\s*$`),
+    new RegExp(`${HTML_OPEN_CLOSE_TAG_RE.source}[ \\t]*$`),
     /^$/,
     false
   ]
@@ -53754,8 +53752,8 @@ var StateInline = class {
       const lowSurr = this.src.charCodeAt(pos + 1);
       nextChar = (lowSurr & 64512) === 56320 ? 65536 + (nextChar - 55296 << 10) + (lowSurr - 56320) : 65533;
     } else if ((nextChar & 64512) === 56320) nextChar = 65533;
-    const isLastPunctChar = isMdAsciiPunct(lastChar) || isPunctCharCode(lastChar);
-    const isNextPunctChar = isMdAsciiPunct(nextChar) || isPunctCharCode(nextChar);
+    const isLastPunctChar = isPunctCharCode(lastChar);
+    const isNextPunctChar = isPunctCharCode(nextChar);
     const isLastWhiteSpace = isWhiteSpace(lastChar);
     const isNextWhiteSpace = isWhiteSpace(nextChar);
     const left_flanking = !isNextWhiteSpace && (!isNextPunctChar || isLastWhiteSpace || isLastPunctChar);
@@ -53857,9 +53855,9 @@ function newline(state, silent) {
   if (!silent) {
     if (pmax >= 0 && state.pending.charCodeAt(pmax) === 32) {
       if (pmax >= 1 && state.pending.charCodeAt(pmax - 1) === 32) {
-        let ws2 = pmax - 1;
-        while (ws2 >= 1 && state.pending.charCodeAt(ws2 - 1) === 32) ws2--;
-        state.pending = state.pending.slice(0, ws2);
+        let ws3 = pmax - 1;
+        while (ws3 >= 1 && state.pending.charCodeAt(ws3 - 1) === 32) ws3--;
+        state.pending = state.pending.slice(0, ws3);
         state.push("hardbreak", "br", 0);
       } else {
         state.pending = state.pending.slice(0, -1);
@@ -54175,6 +54173,15 @@ function link(state, silent) {
     }
     href = ref.href;
     title2 = ref.title;
+    if (state.env.referenceBudget !== void 0) {
+      var _title$length;
+      const cost = href.length + ((_title$length = title2 === null || title2 === void 0 ? void 0 : title2.length) !== null && _title$length !== void 0 ? _title$length : 0);
+      if (cost > state.env.referenceBudget) {
+        state.pos = oldPos;
+        return false;
+      }
+      if (!silent) state.env.referenceBudget -= cost;
+    }
   }
   if (!silent) {
     state.pos = labelStart;
@@ -54258,6 +54265,15 @@ function image(state, silent) {
     }
     href = ref.href;
     title2 = ref.title;
+    if (state.env.referenceBudget !== void 0) {
+      var _title$length;
+      const cost = href.length + ((_title$length = title2 === null || title2 === void 0 ? void 0 : title2.length) !== null && _title$length !== void 0 ? _title$length : 0);
+      if (cost > state.env.referenceBudget) {
+        state.pos = oldPos;
+        return false;
+      }
+      if (!silent) state.env.referenceBudget -= cost;
+    }
   }
   if (!silent) {
     content = state.src.slice(labelStart, labelEnd);
@@ -54598,6 +54614,7 @@ var ParserInline = class {
   * Process input string and push inline tokens into `outTokens`
   */
   parse(str, md, env, outTokens) {
+    if (!str) return;
     const state = new this.State(str, md, env, outTokens);
     this.tokenize(state);
     const rules = this.ruler2.getRules("");

@@ -8,7 +8,7 @@
 			"name": "checkmate",
 			"source": "./plugin",
 			"description": "Plan tests, resolve gaps, and collect evidence.",
-			"version": "1.0.1"
+			"version": "1.0.2"
 		}
 	]
 }
